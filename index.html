@@ -1,0 +1,2036 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Baśniobór MUD</title>
+<meta name="claude:search" content="Tekstowa gra przygodowa w stylu MUD-a osadzona w świecie Baśnioboru. Gracz tworzy postać z talentem, wpisuje polecenia po polsku lub klika przyciski, zwiedza lokacje z grafiką ASCII, walczy w czasie rzeczywistym, rozwiązuje szyfry i wykonuje zadania. Ciemny ekran terminala z kolorowym tekstem, w klimacie Studni Dusz i Submachine.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: nocny terminal opiekuna rezerwatu — ciepły za dnia, groźny po zmroku
+   IDEA: fosforowy ekran starego MUD-a, w którym las Baśnioboru ożywa
+   PICTURE: ramka ASCII z lokacją nad strumieniem tekstu przygody
+   COLOUR+TYPE: zielona czerń, fosforowa zieleń, bursztyn, fiolet wróżek; JetBrains Mono
+   LAYOUT: pasek statystyk zawsze u góry, scena + dziennik, przyciski akcji, linia poleceń */
+:root{color-scheme:dark;--bg:#0a0e0b;--pan:#0f1612;--ln:#203026;--ink:#d3ddcb;--dim:#7f8e7a;--grn:#8fe09a;--amb:#f2bb5f;--red:#ff705f;--vio:#cfa2ff;--cya:#78d4e4;--blu:#93a9ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;max-width:1240px;margin:0 auto;border-inline:1px solid var(--ln)}
+#top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px 12px;background:var(--pan);border-bottom:1px solid var(--ln);font-size:13px}
+#top .id b{color:var(--amb)}
+#top .dim{color:var(--dim)}
+.bars{display:flex;gap:8px;flex-wrap:wrap}
+.bar{position:relative;width:118px;height:18px;background:#16201a;border:1px solid var(--ln);overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;width:0;transition:width .4s}
+.bar span{position:relative;font-size:11px;line-height:16px;padding-left:5px;white-space:nowrap}
+.hp i{background:#7a2a22}.mp i{background:#2c3f86}.xp i{background:#5c4a1c}
+.meta{display:flex;gap:12px;flex-wrap:wrap;color:var(--dim)}
+.meta b{color:var(--ink);font-weight:400}
+#sTime.night{color:var(--blu)}#sSight{color:var(--vio)}
+.tbtn{margin-left:auto;display:flex;gap:6px}
+.tbtn button{background:transparent;border:1px solid var(--ln);padding:4px 10px;min-height:32px;cursor:pointer}
+.tbtn button:hover{border-color:var(--amb)}
+@media(max-width:600px){#top{display:grid;grid-template-columns:minmax(0,1fr) auto;font-size:12px;gap:4px 8px;padding:6px 8px}.bars,.meta{grid-column:1/-1}.tbtn{grid-column:2;grid-row:1}.id{grid-row:1}.bars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.bar{width:auto}.meta{gap:2px 10px}.tbtn button{min-height:30px;padding:2px 8px}}
+</style>
+<div id="app">
+<header id="top">
+  <div class="id"><b id="sName">Baśniobór</b> <span id="sTal" class="dim"></span> <span>Poz. <b id="sLvl">–</b></span></div>
+  <div class="bars">
+    <div class="bar hp" title="Punkty życia"><i id="bHp"></i><span id="tHp">PŻ –</span></div>
+    <div class="bar mp" title="Punkty many"><i id="bMp"></i><span id="tMp">PM –</span></div>
+    <div class="bar xp" title="Doświadczenie"><i id="bXp"></i><span id="tXp">PD –</span></div>
+  </div>
+  <div class="meta"><span>Złoto <b id="sGold">0</b></span><span id="sAD"></span><span id="sTime"></span><span id="sSight"></span></div>
+  <div class="tbtn"><button id="artBtn" type="button" aria-pressed="true">Grafika</button><button id="menuBtn" type="button">Menu</button></div>
+</header>
+<style>
+#main{display:grid;grid-template-columns:minmax(0,1fr);min-height:0}
+@media(min-width:900px){#main{grid-template-columns:minmax(0,1fr) 290px}}
+#left{display:flex;flex-direction:column;min-height:0}
+#scene{border-bottom:1px solid var(--ln);background:radial-gradient(ellipse at 50% 100%,#13221a,transparent 70%);padding:6px 8px 8px;display:flex;flex-direction:column;align-items:center}
+#scene.off #art{display:none}
+#locname{color:var(--amb);font-weight:700;font-size:13px;letter-spacing:.02em;align-self:flex-start}
+#art{margin:4px 0 0;color:#d9c9a3;font-size:clamp(6px,calc((100vw - 28px)/36.5),13px);line-height:1.12;white-space:pre;overflow:hidden;max-width:100%}
+@media(min-width:900px){#art{font-size:clamp(9px,calc((100vw - 340px)/37),15px)}}
+#art .ag{color:#6fcf7e}#art .ad{color:#3f9a55}#art .aw{color:#5fb4e6}#art .ap{color:#f08ab0}#art .ay{color:#ffd76a;text-shadow:0 0 6px rgba(255,215,106,.5)}#art .as{color:#8f9a92}#art .ao{color:#ff9b4a;text-shadow:0 0 6px rgba(255,155,74,.5)}
+body.night #art{color:#8c97b8}body.night #art .ag{color:#3f7f78}body.night #art .ad{color:#2c5a5a}body.night #art .aw{color:#4a6fb8}body.night #art .ap{color:#9a6a9e}body.night #art .as{color:#5d6680}body.night #art .ay{color:#fff1b0;text-shadow:0 0 8px rgba(255,241,176,.8)}
+body.night #scene{background:radial-gradient(ellipse at 50% 100%,#121834,transparent 70%)}
+#log{flex:1;overflow-y:auto;padding:10px 14px 14px;overflow-wrap:anywhere}
+.ln{margin:1px 0;max-width:78ch}
+.ln b{color:#fff}
+.rt{color:var(--amb);font-weight:700;margin-top:10px}.rr{color:var(--dim);font-size:12px}
+.desc{color:var(--ink)}.magic{color:var(--vio)}.say{color:var(--amb)}.sys{color:var(--dim)}
+.dmg{color:var(--red)}.hit{color:#e6e0c8}.good,.item{color:var(--grn)}.xp{color:var(--cya);font-size:12px}
+.lvl{color:var(--amb);font-weight:700}.quest{color:var(--cya)}.npc{color:var(--amb)}.mob{color:var(--red)}
+.exits{color:var(--cya)}.opt{color:var(--amb);padding-left:1ch}.me{color:var(--dim);margin-top:8px}
+.hint{color:var(--cya)}.note{color:var(--ink);white-space:pre-wrap;border-left:2px solid var(--vio);padding-left:8px;margin:4px 0}
+#side{display:none;border-left:1px solid var(--ln);background:var(--pan);overflow-y:auto;padding:10px 12px;font-size:13px}
+@media(min-width:900px){#side{display:block}}
+#side h3{font-size:12px;color:var(--amb);margin:12px 0 4px;font-weight:700}
+#side h3:first-child{margin-top:0}
+#side .r{display:flex;justify-content:space-between;gap:8px}#side .r span:last-child{color:var(--grn);text-align:right}
+#side p{margin:2px 0;color:var(--dim)}
+</style>
+<main id="main">
+  <section id="left">
+    <div id="scene"><div id="locname"></div><pre id="art" aria-hidden="true"></pre></div>
+    <div id="log" aria-live="polite"></div>
+  </section>
+  <aside id="side" aria-label="Karta postaci"></aside>
+</main>
+<style>
+#hint{padding:5px 14px;color:var(--cya);border-top:1px solid var(--ln);font-size:13px;background:#0c1416}
+#hint:empty{display:none}
+#acts{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-top:1px solid var(--ln);max-height:30vh;overflow-y:auto}
+#acts button{background:var(--pan);border:1px solid var(--ln);padding:6px 10px;min-height:40px;cursor:pointer;font-size:13px;text-align:left}
+#acts button:hover,#acts button:focus-visible{border-color:var(--amb);outline:none}
+#acts .ex{border-color:#2d5a63;color:var(--cya)}#acts .red{border-color:#6e2d26;color:var(--red)}
+#acts .mag{border-color:#58407c;color:var(--vio)}#acts .good{border-color:#2f6a38;color:var(--grn)}
+#acts .opt{border-color:#7a5a24;color:var(--amb)}#acts .dim{color:var(--dim)}#acts .off{opacity:.45}
+#acts .sep{flex-basis:100%;height:0}
+@media(max-width:600px){#scene{padding:4px 4px 6px}#acts{max-height:27vh;gap:5px;padding:6px 8px}#acts button{min-height:36px;padding:4px 8px;font-size:12px}#log{padding:8px 10px}.ln{font-size:14px}#hint{font-size:12px;padding:4px 10px}#cmdf{padding:6px 8px calc(6px + env(safe-area-inset-bottom))}}
+#cmdf{display:flex;align-items:center;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--ln);background:var(--pan)}
+#cmdf label{color:var(--amb);font-weight:700}
+#cmd{flex:1;background:#050806;border:1px solid var(--ln);padding:9px 10px;font-size:16px;color:var(--ink)}
+#cmd:focus{outline:1px solid var(--amb)}
+#cmdf button{background:#1d2b21;border:1px solid var(--ln);padding:9px 14px;cursor:pointer}
+</style>
+<div id="hint"></div>
+<nav id="acts" aria-label="Akcje"></nav>
+<form id="cmdf" autocomplete="off"><label for="cmd">›</label><input id="cmd" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="wpisz polecenie, np. patrz"><button type="submit">Wyślij</button></form>
+</div>
+<style>
+#ov{position:fixed;inset:0;background:rgba(3,6,4,.88);display:grid;place-items:center;padding:12px;z-index:9}
+#ov[hidden]{display:none}
+#mdl{background:var(--pan);border:1px solid var(--ln);width:min(820px,100%);max-height:94dvh;overflow-y:auto;padding:20px clamp(14px,3vw,28px)}
+#mdl h2{color:var(--amb);font-size:clamp(20px,4vw,28px);margin:0 0 8px;line-height:1.1}
+#mdl p{margin:6px 0 12px}
+.logo{color:var(--grn);font-size:clamp(7px,2.1vw,13px);line-height:1.15;margin:0 0 10px;overflow:hidden;text-shadow:0 0 8px rgba(143,224,154,.3)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#mdl button{background:#16211a;border:1px solid var(--ln);padding:10px 14px;min-height:44px;cursor:pointer}
+#mdl button:hover,#mdl button:focus-visible{border-color:var(--amb);outline:none}
+#mdl button.pri{background:#2b3d20;border-color:#6d8f3c;color:#e9f6d2}
+#mdl button.sel{border-color:var(--amb);background:#2a2414}
+#mdl input[type=text],#mdl textarea{width:100%;background:#050806;border:1px solid var(--ln);padding:10px;font-size:16px}
+#mdl textarea{min-height:140px;font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin:10px 0}
+.card{border:1px solid var(--ln);padding:12px;cursor:pointer;background:#0c120e;text-align:left;display:block;width:100%}
+.card:hover,.card.sel{border-color:var(--amb)}
+.card b{color:var(--amb);display:block;margin-bottom:4px}
+.card small{color:var(--dim);display:block;margin-top:6px}
+.small{font-size:12px;color:var(--dim)}
+.err{color:var(--red)}
+</style>
+<div id="ov" hidden><div id="mdl" role="dialog" aria-modal="true" aria-label="Okno gry"></div></div>
+<script>
+/* ================================================================
+   SILNIK BAŚNIOBÓR MUD
+   Świat jest zapisany w „paczkach” (BAS.registerPack). Paczka to zwykły
+   obiekt danych (możliwy do zapisania jako JSON), bez funkcji.
+   Klucze paczki: rooms, items, mobs, npcs, quests, notes, recipes, art,
+   travel, regions, talents, skills, clock, start, patch.
+   Warunki („if”, „when”): {flag, noflag, has, nohas, count, talent,
+   notalent, quest+stage, questDone, noquest, night, lvl, rep, sight,
+   gender, cmd, room, zone, fight, mob, gold, hour, killed, any, not, chance}
+   Efekty („do”): {say, npc, sys, magic, flag, unflag, give, take, xp, gold,
+   rep, qstart, qstage:[id,n], qdone, tp, fight, note, hp, mp, restore,
+   time, exit:{room,dir,to}, sight, kill, drop:{room,item}, timer:{min,do},
+   end, look} oraz {if, do, else} i {chance, do, else}.
+   ================================================================ */
+{
+'use strict';
+const $=s=>document.querySelector(s);
+const W={rooms:{},items:{},mobs:{},npcs:{},quests:{},notes:{},recipes:{},art:{},clock:[],travel:{},regions:{},talents:{},skills:{},packs:[],start:null};
+const KINDS=['rooms','items','mobs','npcs','quests','notes','recipes','art','travel','regions','talents','skills'];
+function registerPack(p){
+  if(!p||typeof p!=='object'||Array.isArray(p)) throw new Error('Paczka musi być obiektem JSON.');
+  for(const k of KINDS) if(p[k]) for(const [id,v] of Object.entries(p[k])){W[k][id]=v; if(k==='rooms'&&v) v.id=id;}
+  if(Array.isArray(p.clock)) W.clock.push(...p.clock);
+  if(p.start) W.start=Object.assign({},W.start,p.start);
+  if(p.patch) for(const [kind,objs] of Object.entries(p.patch)) for(const [id,ch] of Object.entries(objs||{})){
+    const o=W[kind]&&W[kind][id]; if(!o) continue;
+    for(const [k,v] of Object.entries(ch)){
+      if(Array.isArray(o[k])&&Array.isArray(v)) o[k]=o[k].concat(v);
+      else if(o[k]&&typeof o[k]==='object'&&!Array.isArray(o[k])&&v&&typeof v==='object'&&!Array.isArray(v)) Object.assign(o[k],v);
+      else o[k]=v;
+    }
+  }
+  W.packs.push({id:String(p.id||'bez-nazwy'),name:String(p.name||p.id||'Bez nazwy'),version:p.version||1});
+}
+window.BAS={registerPack,W};
+
+/* ---------- narzędzia ---------- */
+const PLM={'ą':'a','ć':'c','ę':'e','ł':'l','ń':'n','ó':'o','ś':'s','ź':'z','ż':'z'};
+const norm=s=>String(s==null?'':s).toLowerCase().replace(/[ąćęłńóśźż]/g,c=>PLM[c]).replace(/\s+/g,' ').trim();
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const ri=(a,b)=>Math.floor(rnd(a,b+1));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const arr=v=>v==null?[]:Array.isArray(v)?v:[v];
+let S=null,LIVE=[],C=null,lastVerb='',PAUSE=true,tickN=0;
+const SAVE_KEY='basniobor_mud_save_v1',PACK_KEY='basniobor_mud_packs_v1';
+const DIRS={n:'północ',s:'południe',e:'wschód',w:'zachód',u:'góra',d:'dół'};
+const DIRA={n:'n',pn:'n',polnoc:'n',s:'s',pd:'s',poludnie:'s',e:'e',wsch:'e',wschod:'e',w:'w',zach:'w',zachod:'w',u:'u',g:'u',gora:'u',gore:'u',d:'d',dol:'d'};
+const REPN={wrozki:'wróżki',satyry:'satyry',smoki:'smoki',rycerze:'Rycerze Świtu',stowarzyszenie:'Stowarzyszenie Gwiazdy Wieczornej',centaury:'centaury'};
+const DIFF={latwy:{name:'Łatwy',dmg:.65,desc:'Po śmierci budzisz się bezpiecznie, bez żadnych strat.'},normalny:{name:'Normalny',dmg:1,desc:'Śmierć kosztuje 10% złota i część doświadczenia.'},trudny:{name:'Trudny',dmg:1.35,desc:'Śmierć kosztuje 25% złota, doświadczenie i dwa przedmioty, które zostają tam, gdzie upadniesz.'}};
+
+function g(s){return String(s==null?'':s).replace(/«([^|»]*)\|([^»]*)»/g,(m,a,b)=>S&&S.gender==='f'?b:a).replace(/\{imie\}/g,S?S.name:'');}
+function fmt(s){return esc(g(s)).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');}
+const LOG=$('#log');
+function outH(html,cls){const d=document.createElement('div');d.className='ln '+(cls||'');d.innerHTML=html;LOG.appendChild(d);while(LOG.children.length>500)LOG.firstChild.remove();LOG.scrollTop=LOG.scrollHeight;}
+function out(t,cls){outH(fmt(t),cls);}
+
+/* ---------- przedmioty i dopasowanie nazw ---------- */
+const IT=id=>W.items[id]||{name:String(id||'?')};
+const count=id=>S.inv.filter(x=>x===id).length;
+const has=id=>S.inv.includes(id)||Object.values(S.eq).includes(id);
+function give(id,n=1){for(let i=0;i<n;i++)S.inv.push(id);}
+function take(id,n=1){for(let i=0;i<n;i++){const k=S.inv.indexOf(id);if(k>=0)S.inv.splice(k,1);else for(const s in S.eq)if(S.eq[s]===id){S.eq[s]=null;break;}}}
+function m1(q,n){
+  q=norm(q);n=norm(n);if(!q||!n||q.length<2)return false;
+  if(n===q||n.startsWith(q))return true;
+  const st=w=>w.slice(0,Math.max(3,w.length-2));
+  if(q.startsWith(st(n)))return true;
+  return n.split(' ').some(w=>w.length>2&&(w.startsWith(q)||q.startsWith(st(w))));
+}
+const namesOf=(o,id)=>[o&&o.name,...((o&&o.aliases)||[]),id].filter(Boolean).map(g);
+function findId(q,ids,src){q=norm(q);for(const id of ids){if(namesOf(src[id],id).some(n=>norm(n)===q))return id;}for(const id of ids){if(namesOf(src[id],id).some(n=>m1(q,n)))return id;}return null;}
+function groupNames(list){const c={};list.forEach(i=>c[i]=(c[i]||0)+1);return Object.entries(c).map(([i,n])=>g(IT(i).name)+(n>1?' ×'+n:'')).join(', ');}
+
+/* ---------- czas ---------- */
+const hour=()=>Math.floor((S.t%1440)/60);
+const day=()=>Math.floor(S.t/1440)+1;
+const isNight=()=>{const h=hour();return h>=21||h<6;};
+const timeStr=()=>`dzień ${day()}, ${String(hour()).padStart(2,'0')}:${String(S.t%60).padStart(2,'0')} (${isNight()?'noc':'dzień'})`;
+const sight=()=>!!(W.talents[S.talent]&&W.talents[S.talent].sight)||S.sightUntil>S.t;
+function crossed(a,b,at){const k=Math.ceil((a+1-at)/1440);return at+1440*k<=b;}
+function advance(m){
+  if(!m)return;const a=S.t;S.t+=m;const b=S.t;
+  if(crossed(a,b,21*60))out('Słońce gaśnie za koronami drzew. Zapada noc — w lesie budzą się istoty mroku.','magic');
+  if(crossed(a,b,6*60))out('Nad Baśnioborem wstaje świt.','sys');
+  for(const c of W.clock){const [hh,mm]=String(c.at).split(':').map(Number);if(crossed(a,b,hh*60+(mm||0))&&test(c.if))run(c.do);}
+  if(!(W.talents[S.talent]||{}).sight&&a<S.sightUntil&&b>=S.sightUntil)out('Działanie mleka mija. Magiczne istoty znów kryją się przed twoim wzrokiem.','magic');
+  const due=S.timers.filter(x=>x.at<=b);S.timers=S.timers.filter(x=>x.at>b);due.forEach(x=>run(x.do));
+  document.body.classList.toggle('night',isNight());
+}
+
+/* ---------- warunki ---------- */
+function test(c){
+  if(c==null)return true;
+  if(Array.isArray(c))return c.every(test);
+  for(const [k,v] of Object.entries(c))if(!t1(k,v,c))return false;
+  return true;
+}
+function t1(k,v,c){switch(k){
+  case 'flag':return arr(v).every(f=>S.flags[f]);
+  case 'noflag':return arr(v).every(f=>!S.flags[f]);
+  case 'has':return arr(v).every(has);
+  case 'nohas':return arr(v).every(i=>!has(i));
+  case 'count':return Object.entries(v).every(([i,n])=>count(i)>=n);
+  case 'talent':return arr(v).includes(S.talent);
+  case 'notalent':return !arr(v).includes(S.talent);
+  case 'quest':{const q=S.quests[v];if(!q||q.done)return false;return c.stage===undefined||q.stage===c.stage;}
+  case 'stage':return true;
+  case 'questDone':return arr(v).every(id=>S.quests[id]&&S.quests[id].done);
+  case 'noquest':return arr(v).every(id=>!S.quests[id]);
+  case 'night':return isNight()===!!v;
+  case 'lvl':return S.lvl>=v;
+  case 'rep':return Object.entries(v).every(([f,n])=>(S.rep[f]||0)>=n);
+  case 'sight':return sight()===!!v;
+  case 'gender':return S.gender===v;
+  case 'cmd':return arr(v).includes(lastVerb);
+  case 'room':return arr(v).includes(S.room);
+  case 'zone':return arr(v).includes(R().zone);
+  case 'fight':return v?!!C:!C;
+  case 'mob':return !!C&&C.mob.id===v;
+  case 'gold':return S.gold>=v;
+  case 'hour':{const h=hour();return v[0]<=v[1]?h>=v[0]&&h<v[1]:h>=v[0]||h<v[1];}
+  case 'killed':return arr(v).every(id=>(S.kills[id]||0)>0);
+  case 'any':return v.some(test);
+  case 'not':return !test(v);
+  case 'chance':return Math.random()<v;
+  default:return true;}}
+
+/* ---------- efekty ---------- */
+function run(list){if(list==null)return;for(const e of arr(list))run1(e);}
+function run1(e){
+  if(typeof e==='string'){out(e,'desc');return;}
+  if('if' in e&&('do' in e||'else' in e)){if(test(e.if))run(e.do);else run(e.else);return;}
+  if('chance' in e&&('do' in e||'else' in e)){if(Math.random()<e.chance)run(e.do);else run(e.else);return;}
+  for(const [k,v] of Object.entries(e))switch(k){
+    case 'say':out(v,'desc');break;
+    case 'npc':out(v,'say');break;
+    case 'sys':out(v,'sys');break;
+    case 'magic':out(v,'magic');break;
+    case 'bad':out(v,'dmg');break;
+    case 'flag':arr(v).forEach(f=>S.flags[f]=1);break;
+    case 'unflag':arr(v).forEach(f=>delete S.flags[f]);break;
+    case 'give':for(const id of arr(v)){give(id);out('Otrzymujesz: **'+IT(id).name+'**.','good');}break;
+    case 'take':for(const id of arr(v)){if(has(id)){take(id);out('Oddajesz: '+IT(id).name+'.','sys');}}break;
+    case 'takeN':for(const [id,n] of Object.entries(v)){take(id,n);}break;
+    case 'xp':gainXp(v);break;
+    case 'gold':S.gold=Math.max(0,S.gold+v);out((v>=0?'Otrzymujesz ':'Płacisz ')+Math.abs(v)+' zł.',v>=0?'good':'sys');break;
+    case 'rep':for(const [f,n] of Object.entries(v)){S.rep[f]=(S.rep[f]||0)+n;out(`Reputacja — ${REPN[f]||f}: ${n>0?'+':''}${n}`,n>0?'good':'dmg');}break;
+    case 'qstart':arr(v).forEach(startQuest);break;
+    case 'qstage':setStage(v[0],v[1]);break;
+    case 'qdone':arr(v).forEach(id=>{if(!S.quests[id])S.quests[id]={stage:0,done:false};finishQuest(id);});break;
+    case 'tp':moveTo(v);break;
+    case 'fight':{const m=spawn(v,null);if(m){m.aggro=true;LIVE.push(m);startFight(m);}break;}
+    case 'note':arr(v).forEach(addNote);break;
+    case 'hp':S.hp=clamp(S.hp+v,0,maxhp());if(v<0)out(`Tracisz ${-v} PŻ.`,'dmg');else out(`Odzyskujesz ${v} PŻ.`,'good');if(S.hp<=0)die();break;
+    case 'mp':S.mp=clamp(S.mp+v,0,maxmp());break;
+    case 'restore':S.hp=maxhp();S.mp=maxmp();break;
+    case 'time':advance(v);break;
+    case 'exit':{(S.exits[v.room]=S.exits[v.room]||{})[v.dir]=v.to;break;}
+    case 'sight':S.sightUntil=Math.max(S.sightUntil,S.t+v);if(!(W.talents[S.talent]||{}).sight)out('Świat zaczyna lśnić. Widzisz teraz to, co magiczne.','magic');break;
+    case 'kill':if(C)winFight();break;
+    case 'drop':(S.ground[v.room]=S.ground[v.room]||[]).push(v.item);break;
+    case 'timer':S.timers.push({at:S.t+v.min,do:v.do});break;
+    case 'end':S.dlg=null;break;
+    case 'look':look();break;
+    default:break;
+  }
+}
+
+/* ---------- zadania i notatnik ---------- */
+function startQuest(id){if(S.quests[id]||!W.quests[id])return;S.quests[id]={stage:0,done:false};const q=W.quests[id];out(`Nowe zadanie: **${q.name}**`,'quest');if(q.stages[0])out('→ '+q.stages[0].t,'quest');}
+function setStage(id,n){if(!W.quests[id])return;if(!S.quests[id])S.quests[id]={stage:0,done:false};const s=S.quests[id];if(s.done)return;s.stage=n;const q=W.quests[id];if(n>=q.stages.length){finishQuest(id);return;}out(`Zadanie „${q.name}”: ${q.stages[n].t}`,'quest');}
+function finishQuest(id){const q=W.quests[id],s=S.quests[id];if(!q||!s||s.done)return;s.done=true;out(`✔ Zadanie ukończone: **${q.name}**`,'quest');const r=q.reward||{};if(r.items)run({give:r.items});if(r.gold)run({gold:r.gold});if(r.rep)run({rep:r.rep});if(r.xp)gainXp(r.xp);run(r.do);}
+function checkQuests(){
+  for(let loop=0;loop<6;loop++){let ch=false;
+    for(const [id,s] of Object.entries(S.quests)){if(s.done)continue;const q=W.quests[id];if(!q)continue;const st=q.stages[s.stage];
+      if(st&&st.when&&test(st.when)){run(st.do);setStage(id,s.stage+1);ch=true;}}
+    if(!ch)break;}
+}
+function addNote(id){if(S.notes.includes(id))return;S.notes.push(id);const n=W.notes[id];out(`Notatnik: zapisano „${n?n.title:id}”.`,'hint');}
+
+/* ---------- postać ---------- */
+const xpNeed=l=>Math.round(60*Math.pow(l,1.6));
+const eqv=(k)=>['bron','zbroja','amulet'].reduce((a,s)=>a+(IT(S.eq[s])[k]||0),0);
+const maxhp=()=>S.maxhp+eqv('hp');
+const maxmp=()=>S.maxmp+eqv('mpmax');
+const patk=()=>Math.round(S.atk+eqv('atk')+(C?C.buf.atk||0:0));
+const pdef=()=>Math.round(S.def+eqv('def')+(C?C.buf.def||0:0));
+function gainXp(n){if(!n)return;S.xp+=n;out(`+${n} PD`,'xp');
+  while(S.xp>=xpNeed(S.lvl)){S.xp-=xpNeed(S.lvl);S.lvl++;const G=W.talents[S.talent].grow;S.maxhp+=G.hp;S.maxmp+=G.mp;S.atk+=G.atk;S.def+=G.def;S.sp++;S.hp=maxhp();S.mp=maxmp();
+    out(`**Awans! Osiągasz poziom ${S.lvl}.** Zyskujesz punkt umiejętności — wpisz „umiejętności”.`,'lvl');}}
+function newState(name,gender,talent,diff){
+  const T=W.talents[talent];
+  const st={v:1,name,gender,talent,diff,lvl:1,xp:0,sp:0,maxhp:T.hp,hp:T.hp,maxmp:T.mp,mp:T.mp,atk:T.atk,def:T.def,dodge:T.dodge,crit:T.crit,
+    gold:T.gold||10,room:W.start.room,prev:null,inv:[],eq:{bron:null,zbroja:null,amulet:null},skills:{[T.skills[0]]:1},cd:{},flags:{},quests:{},notes:[],
+    rep:{wrozki:0,satyry:0,centaury:0,smoki:0,rycerze:0,stowarzyszenie:0},t:(W.start.hour||10)*60,sightUntil:0,visited:{},ground:{},exits:{},dead:{},done:{},gathered:{},timers:[],kills:{},dlg:null};
+  for(const [k,v] of Object.entries(T.rep||{}))st.rep[k]=(st.rep[k]||0)+v;
+  for(const i of T.items||[]){st.inv.push(i);const it=W.items[i];if(it&&it.slot&&!st.eq[it.slot]){st.eq[it.slot]=i;st.inv.splice(st.inv.lastIndexOf(i),1);}}
+  return st;
+}
+
+/* ---------- lokacje ---------- */
+const R=()=>W.rooms[S.room];
+const exitsOf=r=>Object.assign({},r.exits||{},S.exits[r.id]||{});
+const exitName=(r,k)=>DIRS[k]||((r.exitNames||{})[k])||k;
+function npcsHere(){return arr(R().npcs).map(e=>typeof e==='string'?{id:e}:e).filter(e=>W.npcs[e.id]&&test(e.if)).map(e=>e.id);}
+const seen=id=>!W.npcs[id].magic||sight();
+function artOf(r){let a=(isNight()&&r.artNight)||r.art||'';return W.art[a]||a;}
+function featuresHere(){return Object.entries(R().features||{}).filter(([k,f])=>test(f.if));}
+const ARTC={'~':'aw','^':'ag','"':'ag','&':'ag','%':'ad',',':'ag',';':'ag','@':'ap','*':'ay','#':'as','$':'ao'};
+function paintArt(t){let h='',cur=null,buf='';const fl=()=>{if(buf)h+=cur?`<span class="${cur}">${esc(buf)}</span>`:esc(buf);buf='';};
+  for(const ch of String(t)){const c=ARTC[ch]||null;if(c!==cur){fl();cur=c;}buf+=ch;}fl();return h;}
+function look(){
+  const r=R(),reg=W.regions[r.region]||{};
+  $('#art').innerHTML=paintArt(artOf(r));$('#locname').textContent=g(r.name)+(reg.name?' · '+reg.name:'');
+  outH(`<div class="rt">${esc(g(r.name))}</div><div class="rr">${esc(reg.name||'')} · ${esc(timeStr())}</div>`);
+  out(isNight()&&r.descNight?r.descNight:r.desc,'desc');
+  if(sight()&&r.magic)out(r.magic,'magic');else if(!sight()&&r.mundane)out(r.mundane,'sys');
+  const gi=S.ground[r.id]||[];if(gi.length)out('Leży tu: '+groupNames(gi)+'.','item');
+  const np=npcsHere(),vis=np.filter(seen);
+  if(vis.length)out('Spotykasz: '+vis.map(id=>g(W.npcs[id].name)).join(', ')+'.','npc');
+  np.filter(id=>!seen(id)).forEach(id=>{if(W.npcs[id].unseen)out(W.npcs[id].unseen,'sys');});
+  if(LIVE.length)out('Zagrożenie: '+LIVE.map(m=>m.name).join(', ')+'.','mob');
+  const ek=Object.keys(exitsOf(r));out(ek.length?'Wyjścia: '+ek.map(k=>exitName(r,k)).join(', ')+'.':'Brak zwykłych wyjść'+(r.travel?' — użyj „podróż”.':'.'),'exits');
+  renderAll();
+}
+function spawn(id,key){const d=W.mobs[id];if(!d)return null;const m=Object.assign({},d,{id,key,hp:d.hp,maxhp:d.hp});
+  if(S.talent==='zaklinacz'&&(m.dark||m.undead)&&!m.boss)m.aggro=false;return m;}
+function spawnHere(){
+  LIVE=[];const r=R();const list=arr(r.mobs).concat(isNight()?arr(r.nightMobs):[]);
+  list.forEach((e,i)=>{const o=typeof e==='string'?{id:e}:e;if(!test(o.if))return;const key=r.id+':'+o.id+':'+i;if((S.dead[key]||0)>S.t)return;const m=spawn(o.id,key);if(m)LIVE.push(m);});
+  const reg=W.regions[r.region]||{};let p=0;
+  if(isNight()&&(r.zone==='las'||r.zone==='zakazane'))p=r.zone==='zakazane'?.45:.28;
+  if(S.flags.noc_swietojanska&&r.zone!=='dom')p=Math.max(p,.75);
+  if(p&&reg.nightPool&&reg.nightPool.length&&Math.random()<p){const m=spawn(reg.nightPool[ri(0,reg.nightPool.length-1)],null);if(m){if(!(S.talent==='zaklinacz'&&m.dark))m.aggro=true;LIVE.push(m);}}
+}
+function aggroCheck(){if(C)return;const ag=LIVE.find(m=>m.aggro);if(ag){out(`**${ag.name}** rzuca się na ciebie!`,'dmg');startFight(ag);}}
+function moveTo(id){
+  if(!W.rooms[id]){out('Ta ścieżka prowadzi donikąd (brak lokacji „'+id+'”).','sys');return;}
+  C=null;S.room=id;S.dlg=null;const r=R();
+  if(!S.visited[id]){S.visited[id]=1;S.ground[id]=(S.ground[id]||[]).concat(arr(r.items));}
+  spawnHere();look();
+  arr(r.onEnter).forEach((t,i)=>{const k=id+':enter:'+i;if(t.once&&S.done[k])return;if(test(t.if)){if(t.once)S.done[k]=1;run(t.do);}});
+  aggroCheck();
+}
+function go(arg){
+  if(C){out('Trwa walka! Wpisz „uciekaj”, by spróbować się wyrwać.','dmg');return;}
+  const a=norm(arg).replace(/^(na|w|do|ku) /,'');const d=DIRA[a]||a;const r=R();const ex=exitsOf(r);
+  const key=Object.keys(ex).find(k=>k===d)||Object.keys(ex).find(k=>!DIRS[k]&&(m1(a,k)||m1(a,exitName(r,k))));
+  if(!key){out('Nie ma tam przejścia.','sys');return;}
+  const lock=(r.locks||{})[key];if(lock&&!test(lock.if)){out(lock.msg||'Przejście jest zamknięte.','sys');run(lock.do);return;}
+  S.prev=S.room;advance(5);moveTo(ex[key]);
+}
+
+/* ---------- walka (czas rzeczywisty, runda co 2 s) ---------- */
+function startFight(m){if(!m)return;if(!LIVE.includes(m))LIVE.push(m);C={mob:m,stun:0,dot:null,buf:{def:0,dodge:0,atk:0,crit:0,t:0}};S.dlg=null;out(`⚔ Walka: ${m.name} (${m.hp} PŻ). Rundy co 2 sekundy.`,'dmg');renderAll();}
+function hitMob(dmg,label){
+  const m=C.mob;
+  if(m.immune&&!test(m.immune.unless)){out(m.immune.msg||`${m.name} jest odporny na twoje ciosy!`,'sys');return;}
+  dmg=Math.max(1,Math.round(dmg-m.def*.5));m.hp-=dmg;
+  out(`${label} — ${m.name} traci ${dmg} PŻ (${Math.max(0,m.hp)}/${m.maxhp}).`,'hit');
+  if(m.hp<=0)winFight();
+}
+function round(){
+  if(!C)return;const m=C.mob;
+  const crit=Math.random()<S.crit+(C.buf.crit||0);let d=patk()*rnd(.8,1.2)*(crit?1.8:1);
+  hitMob(d,crit?'**Cios krytyczny!**':'Uderzasz');if(!C)return;
+  if(C.dot&&C.dot.t>0){C.dot.t--;hitMob(C.dot.d,'Trucizna działa');if(!C)return;}
+  if(C.stun>0){C.stun--;out(`${m.name} jest oszołomiony i nie atakuje.`,'sys');}
+  else if(!m.harmless){
+    if(Math.random()<S.dodge+(C.buf.dodge||0))out(`Robisz unik — ${m.name} chybia.`,'sys');
+    else{const md=Math.max(1,Math.round(m.atk*DIFF[S.diff].dmg*rnd(.8,1.2)-pdef()*.5));S.hp-=md;out(`${m.name} ${m.verb||'atakuje'} — tracisz ${md} PŻ.`,'dmg');if(S.hp<=0){die();return;}}
+  }
+  if(C.buf.t>0){C.buf.t--;if(C.buf.t===0){C.buf={def:0,dodge:0,atk:0,crit:0,t:0};out('Efekt ochronny wygasa.','sys');}}
+}
+function winFight(){
+  const m=C.mob;C=null;LIVE=LIVE.filter(x=>x!==m);
+  out(`Pokonujesz: **${m.name}**!`,'good');
+  if(m.key)S.dead[m.key]=S.t+(m.respawn===-1?1e12:(m.respawn||180));
+  S.kills[m.id]=(S.kills[m.id]||0)+1;gainXp(m.xp||0);
+  if(m.gold){const gg=ri(Math.ceil(m.gold/2),m.gold);S.gold+=gg;out(`Znajdujesz ${gg} zł.`,'good');}
+  for(const l of m.loot||[])if(Math.random()<(l.p==null?1:l.p)){(S.ground[S.room]=S.ground[S.room]||[]).push(l.id);out(`Zostaje po nim: ${IT(l.id).name}.`,'item');}
+  run(m.onKill);checkQuests();renderAll();
+}
+function die(){
+  C=null;LIVE=[];S.dlg=null;out('Ciemność zamyka się nad tobą… Padasz.','dmg');
+  const reg=W.regions[R().region]||{};const d=S.diff;
+  if(d!=='latwy'){const lg=Math.floor(S.gold*(d==='trudny'?.25:.1));S.gold-=lg;const lx=Math.floor(xpNeed(S.lvl)*.2);S.xp=Math.max(0,S.xp-lx);out(`Tracisz ${lg} zł i ${lx} PD.`,'dmg');}
+  if(d==='trudny'){const pool=S.inv.filter(i=>!IT(i).quest);for(let k=0;k<2&&pool.length;k++){const i=pool.splice(ri(0,pool.length-1),1)[0];take(i);(S.ground[S.room]=S.ground[S.room]||[]).push(i);out(`Upuszczasz: ${IT(i).name} — zostaje tam, gdzie upad«łeś|łaś».`,'dmg');}}
+  S.hp=Math.round(maxhp()*(d==='latwy'?1:.5));S.mp=Math.round(maxmp()*.5);advance(120);
+  out('Budzisz się obola«ły|ła». Ktoś cię tu przyniósł…','sys');
+  moveTo(reg.respawn||W.start.respawn||W.start.room);
+}
+function flee(sure){
+  if(!C){out('Nie ma przed kim uciekać.','sys');return;}
+  const ok=sure||(Math.random()<(C.mob.boss?.3:.55)+S.dodge);
+  if(!ok){out('Nie udaje ci się wyrwać!','dmg');return;}
+  C=null;out('Uciekasz!','sys');const ex=exitsOf(R());const vals=Object.values(ex);
+  const to=S.prev&&vals.includes(S.prev)?S.prev:vals[0];if(to){S.prev=S.room;moveTo(to);}
+}
+function useSkill(id){
+  const sk=W.skills[id],rank=S.skills[id];
+  if((S.cd[id]||0)>0){out(`${sk.name}: odnowienie jeszcze ${S.cd[id]*2} s.`,'sys');return;}
+  if(S.mp<sk.mp){out('Za mało many (PM).','sys');return;}
+  if(sk.type!=='heal'&&!C){out('Nie walczysz z nikim.','sys');return;}
+  S.mp-=sk.mp;S.cd[id]=sk.cd;const mult=1+.25*(rank-1);const m=C&&C.mob;
+  if(sk.msg)out(sk.msg,'magic');
+  switch(sk.type){
+    case 'dmg':{let d=patk()*sk.power*mult+(sk.flat||0);if(sk.vs&&m[sk.vs])d*=sk.vsMult||1.5;if(sk.stun)C.stun+=sk.stun;hitMob(d,sk.name);break;}
+    case 'heal':{const h=Math.round((sk.flat||20)*mult+maxhp()*(sk.pct||0));S.hp=Math.min(maxhp(),S.hp+h);out(`${sk.name}: odzyskujesz ${h} PŻ.`,'good');break;}
+    case 'buff':{for(const [k,v] of Object.entries(sk.buf))if(k!=='t')C.buf[k]=v*mult;C.buf.t=sk.buf.t;out(`${sk.name} działa przez ${sk.buf.t} rundy.`,'magic');break;}
+    case 'dot':{C.dot={d:Math.round(patk()*sk.power*mult*.45),t:sk.turns||4};hitMob(patk()*sk.power*mult*.5,sk.name);break;}
+    case 'pacify':{if(m.boss||!(m.dark||m.undead)){out(`${m.name} nie poddaje się twojej woli.`,'sys');break;}
+      if(Math.random()<.5+.12*rank){out(`${m.name} uspokaja się i rozpływa w cieniu.`,'magic');C=null;LIVE=LIVE.filter(x=>x!==m);if(m.key)S.dead[m.key]=S.t+(m.respawn===-1?1e12:(m.respawn||180));S.kills[m.id]=(S.kills[m.id]||0)+1;gainXp(Math.round((m.xp||0)*.8));run(m.onKill);checkQuests();}
+      else out('Cień opiera się twojemu szeptowi.','sys');break;}
+    case 'flee':flee(true);break;
+  }
+}
+
+/* ---------- komendy ---------- */
+function tryAction(v,arg){
+  const r=R();const parts=norm(arg).split(/ (?:na|w|do|z|przy) /).filter(Boolean);
+  for(const [i,a] of arr(r.actions).entries()){
+    if(!arr(a.v).map(norm).includes(v))continue;
+    const objs=arr(a.o);
+    if(objs.length&&!objs.some(o=>parts.some(p=>m1(p,o))))continue;
+    const k=r.id+':act:'+i;
+    if(a.once&&S.done[k]){out(a.doneMsg||'To już zostało zrobione.','sys');return true;}
+    if(test(a.if)){if(a.once)S.done[k]=1;if(a.time)advance(a.time);run(a.do);}else run(a.else||{sys:'Nic się nie dzieje.'});
+    return true;
+  }
+  return false;
+}
+function enterCode(arg){
+  const r=R();const codes=arr(r.codes).filter(c=>test(c.if)&&!S.done[r.id+':code:'+c.id]);
+  if(!codes.length){out('Nie ma tu niczego, czemu można by podać kod albo odpowiedź.','sys');return;}
+  if(!arg){codes.forEach(c=>out(`${c.label}: ${c.prompt||'wpisz „wpisz <kod>”.'}`,'hint'));return;}
+  const cl=s=>norm(s).replace(/[\s\-.,:;!?'"„”·]/g,'');const a=cl(arg);
+  for(const c of codes)if(arr(c.answer).map(cl).includes(a)){S.done[r.id+':code:'+c.id]=1;out(c.ok||'Coś cicho klika…','good');run(c.do);return;}
+  out(codes[0].fail||'Nic się nie dzieje. To nie ten kod.','dmg');run(codes[0].failDo);
+}
+function talk(arg){
+  const np=npcsHere();let id=arg?findId(arg,np,W.npcs):np.filter(seen)[0];
+  if(!id){if(arg&&arg.length>1&&LIVE.some(m=>m1(arg,m.name)))out('Ta istota nie chce rozmawiać.','sys');else out('Nie ma tu nikogo takiego.','sys');return;}
+  if(!seen(id)){out(W.npcs[id].unseenTalk||'Mówisz do pustego powietrza. Może czegoś nie widzisz?','sys');return;}
+  if(C){out('Nie teraz — trwa walka!','dmg');return;}
+  const n=W.npcs[id];let node='start';for(const e of n.entry||[])if(test(e.if)){node=e.node;break;}
+  showNode(id,node);
+}
+function showNode(id,node){
+  const n=W.npcs[id],nd=n.nodes&&n.nodes[node];if(!nd){S.dlg=null;return;}
+  out(`${g(n.name)}: ${nd.t}`,'say');run(nd.do);
+  const idx=(nd.o||[]).map((o,i)=>i).filter(i=>test(nd.o[i].if));
+  if(!idx.length){S.dlg=null;return;}
+  S.dlg={npc:id,node,opts:idx};idx.forEach((oi,k)=>out(`${k+1}) ${nd.o[oi].t}`,'opt'));
+}
+function pick(k){
+  const d=S.dlg;const nd=W.npcs[d.npc].nodes[d.node];const o=nd.o[d.opts[k-1]];
+  if(!o){out('Nie ma takiej odpowiedzi.','sys');return;}
+  out('» '+o.t,'me');S.dlg=null;run(o.do);if(o.go)showNode(d.npc,o.go);
+}
+function shopNpc(){return npcsHere().filter(seen).find(i=>W.npcs[i].shop);}
+function price(id,npc,sell){let p=IT(id).price||1;const n=npc&&W.npcs[npc];if(n&&n.repDisc)p=p*(1-Math.min(.3,(S.rep[n.repDisc]||0)/100));return sell?Math.max(1,Math.floor((IT(id).price||1)/2)):Math.max(1,Math.round(p));}
+function useItem(v,arg){
+  if(tryAction(v,arg))return;
+  const q=norm(arg).split(/ (?:na|w|do) /)[0];
+  const id=findId(q,[...new Set(S.inv)],W.items);
+  if(!id){out(arg?'Nie masz takiej rzeczy.':'Czego chcesz użyć?','sys');return;}
+  const it=IT(id);
+  if(v==='wypij'&&it.type!=='napoj'&&it.type!=='eliksir'){out('Tego się nie pije.','sys');return;}
+  if(v==='zjedz'&&it.type!=='jedzenie'){out('Tego się nie je.','sys');return;}
+  let used=false;
+  if(it.heal){S.hp=Math.min(maxhp(),S.hp+it.heal);out(`Odzyskujesz ${it.heal} PŻ.`,'good');used=true;}
+  if(it.mana){S.mp=Math.min(maxmp(),S.mp+it.mana);out(`Odzyskujesz ${it.mana} PM.`,'good');used=true;}
+  if(it.sight){run({sight:it.sight});used=true;}
+  if(it.use){if(it.use.if===undefined||test(it.use.if)){run(it.use.do);used=it.consume!==false;}else{run(it.use.else||{sys:'Nic się nie dzieje.'});return;}}
+  if(!used&&!it.use){out('Nie wiesz, jak tego tu użyć.','sys');return;}
+  if(it.consume!==false&&(it.type==='eliksir'||it.type==='napoj'||it.type==='jedzenie'||it.consumeUse))take(id);
+}
+function examine(arg){
+  if(!arg){look();return;}
+  const r=R(),q=norm(arg);
+  for(const [k,f] of featuresHere()){
+    if(![k,...arr(f.aliases)].some(n=>m1(q,n)))continue;
+    out(isNight()&&f.night?f.night:(sight()&&f.sight?f.sight:f.desc),'desc');
+    if(f.talent&&f.talent[S.talent])out(f.talent[S.talent],'magic');
+    if(f.note)addNote(f.note);
+    const key=r.id+':feat:'+k;
+    if(f.do&&!(f.once&&S.done[key])){if(f.once)S.done[key]=1;run(f.do);}
+    return;
+  }
+  const np=npcsHere().filter(seen);const nid=findId(arg,np,W.npcs);if(nid){out(W.npcs[nid].desc||'Nic szczególnego.','desc');return;}
+  const mob=LIVE.find(m=>m1(q,m.name)||m1(q,m.id));
+  if(mob){out(`${mob.desc||mob.name} (${mob.hp}/${mob.maxhp} PŻ)`,'desc');const ins=mob.insight;if(ins&&arr(ins.talents).includes(S.talent)){out(ins.t,'magic');run(ins.do);}else if(ins&&ins.anyone){out(ins.anyone,'sys');}return;}
+  const all=[...new Set([...S.inv,...Object.values(S.eq).filter(Boolean),...(S.ground[r.id]||[])])];const iid=findId(arg,all,W.items);
+  if(iid){const it=IT(iid);out(`${it.name}: ${it.desc||'Zwykły przedmiot.'}${statLine(it)}`,'desc');return;}
+  out('Nie widzisz tu niczego takiego.','sys');
+}
+function statLine(it){const p=[];if(it.atk)p.push('atak +'+it.atk);if(it.def)p.push('obrona +'+it.def);if(it.hp)p.push('PŻ +'+it.hp);if(it.mpmax)p.push('PM +'+it.mpmax);if(it.heal)p.push('leczy '+it.heal);if(it.mana)p.push('mana +'+it.mana);if(it.price)p.push('wartość '+it.price+' zł');return p.length?' ['+p.join(', ')+']':'';}
+function readThing(arg){
+  const q=norm(arg);
+  const iid=findId(q,[...new Set(S.inv)],W.items);
+  if(iid&&IT(iid).text){outH(fmt(IT(iid).text),'note');if(IT(iid).note)addNote(IT(iid).note);if(IT(iid).read)run(IT(iid).read);return;}
+  const f=featuresHere().find(([k,f])=>[k,...arr(f.aliases)].some(n=>m1(q,n)));
+  if(f){examine(arg);return;}
+  if(!arg&&S.notes.length){showNotes('');return;}
+  out('Nie ma tu nic do czytania pod tą nazwą.','sys');
+}
+function showNotes(arg){
+  if(!S.notes.length){out('Notatnik jest pusty. Badaj otoczenie („zbadaj …”) — wskazówki zapiszą się same.','sys');return;}
+  const k=parseInt(arg,10);
+  if(k&&S.notes[k-1]){const n=W.notes[S.notes[k-1]]||{title:S.notes[k-1],text:''};outH('<b>'+esc(n.title)+'</b><br>'+fmt(n.text),'note');return;}
+  out('Notatnik (wpisz „notatnik <numer>”, by przeczytać całość):','hint');
+  S.notes.forEach((id,i)=>{const n=W.notes[id]||{title:id,text:''};out(`${i+1}. ${n.title} — ${String(n.text).split('\n')[0]}`,'sys');});
+}
+function showQuests(){
+  const act=Object.entries(S.quests).filter(([i,s])=>!s.done&&W.quests[i]);const dn=Object.entries(S.quests).filter(([i,s])=>s.done);
+  if(!act.length)out('Brak aktywnych zadań. Porozmawiaj z mieszkańcami Baśnioboru.','sys');
+  act.forEach(([id,s])=>{const q=W.quests[id];out(`**${q.name}**${q.main?' (główne)':''}: ${q.stages[s.stage]?q.stages[s.stage].t:''}`,'quest');});
+  if(dn.length)out('Ukończone: '+dn.map(([i])=>W.quests[i]?W.quests[i].name:i).join(', ')+'.','sys');
+}
+function showSkills(){
+  const T=W.talents[S.talent];out(`Umiejętności (${g(T.name)}). Punkty do wydania: ${S.sp}. Ucz się: „naucz <nazwa>” (maks. ranga 3).`,'hint');
+  T.skills.forEach(id=>{const sk=W.skills[id];const r=S.skills[id]||0;out(`${sk.name} [polecenie: ${sk.cmd}] — ranga ${r}/3, ${sk.mp} PM, poz. ${sk.lvl||1}+. ${sk.desc}`,r?'desc':'sys');});
+}
+function learn(arg){
+  const T=W.talents[S.talent];const id=T.skills.find(i=>m1(arg,W.skills[i].name)||m1(arg,W.skills[i].cmd));
+  if(!id){out('Nie ma takiej umiejętności w twoim talencie.','sys');return;}
+  const sk=W.skills[id];if(S.sp<1){out('Nie masz punktów umiejętności. Zdobywasz je z każdym poziomem.','sys');return;}
+  if(S.lvl<(sk.lvl||1)){out(`${sk.name} wymaga poziomu ${sk.lvl}.`,'sys');return;}
+  if((S.skills[id]||0)>=3){out('Ta umiejętność ma już najwyższą rangę.','sys');return;}
+  S.sp--;S.skills[id]=(S.skills[id]||0)+1;out(`${sk.name}: ranga ${S.skills[id]}.`,'lvl');
+}
+function sheet(){
+  const T=W.talents[S.talent];
+  out(`**${S.name}** — ${g(T.name)}, poziom ${S.lvl} (${DIFF[S.diff].name})`,'lvl');
+  out(`PŻ ${S.hp}/${maxhp()} · PM ${S.mp}/${maxmp()} · PD ${S.xp}/${xpNeed(S.lvl)} · Atak ${patk()} · Obrona ${pdef()} · Unik ${Math.round(S.dodge*100)}% · Kryt. ${Math.round(S.crit*100)}%`,'desc');
+  out(`Broń: ${S.eq.bron?IT(S.eq.bron).name:'—'} · Strój: ${S.eq.zbroja?IT(S.eq.zbroja).name:'—'} · Amulet: ${S.eq.amulet?IT(S.eq.amulet).name:'—'}`,'desc');
+  out('Reputacja: '+Object.entries(S.rep).map(([k,v])=>`${REPN[k]||k} ${v}`).join(' · '),'sys');
+  out(T.perk,'magic');
+}
+function help(){[
+ 'Ruch: n, s, e, w, u, d (północ, południe, wschód, zachód, góra, dół) albo „idź <kierunek>”. Nazwane wyjścia (np. „łódź”) wpisuj wprost.',
+ 'Rozglądanie: patrz (p), zbadaj <coś>, czytaj <coś>, notatnik [numer].',
+ 'Przedmioty: weź <rzecz> / weź wszystko, upuść, ekwipunek (i), załóż, zdejmij, użyj, wypij, zjedz.',
+ 'Rozmowa: rozmawiaj <kto>, potem cyfra odpowiedzi. Handel: oferta, kup <rzecz>, sprzedaj <rzecz>.',
+ 'Walka: atakuj <cel>, polecenie umiejętności (np. „blask”), wypij eliksir, uciekaj. Rundy lecą same co 2 s.',
+ 'Rozwój: postać, umiejętności (um), naucz <umiejętność>, zadania (q).',
+ 'Zagadki: wpisz <kod>, powiedz <odpowiedź>, a także czasowniki z opisów: naciśnij, pociągnij, wyrwij, otwórz, dój, nakarm…',
+ 'Inne: zbieraj, przepisy, warz <eliksir>, odpocznij, czekaj [godziny], podróż, czas, zapisz, menu.',
+ 'Zasady traktatu: w domu jesteś bezpieczn«y|a». Las nocą jest groźny, a miejsca zakazane nie dają żadnej ochrony.'
+].forEach(l=>out(l,'hint'));}
+
+const CMDS=[
+ {k:['patrz','p','l','rozejrzyj'],f:a=>a?examine(a):look()},
+ {k:['idz','ruszaj','biegnij','przejdz','go'],f:go},
+ {k:['zbadaj','ob','obejrzyj','przeszukaj','sprawdz','x'],f:examine},
+ {k:['czytaj','przeczytaj'],f:readThing},
+ {k:['notatnik','notatki','notes'],f:showNotes},
+ {k:['wez','podnies','zabierz','we'],f:a=>{
+   const gr=S.ground[S.room]||[];if(!gr.length){out('Nic tu nie leży.','sys');return;}
+   if(norm(a)==='wszystko'){const all=gr.splice(0);all.forEach(i=>S.inv.push(i));out('Zabierasz: '+groupNames(all)+'.','good');return;}
+   const id=findId(a,[...new Set(gr)],W.items);if(!id){out('Nie ma tu takiej rzeczy.','sys');return;}
+   if(IT(id).fixed){out('Nie da się tego zabrać.','sys');return;}
+   gr.splice(gr.indexOf(id),1);S.inv.push(id);out('Bierzesz: **'+IT(id).name+'**.','good');run(IT(id).onTake);}},
+ {k:['upusc','wyrzuc','odloz','poloz'],f:a=>{if(tryAction('poloz',a))return;const id=findId(a,[...new Set(S.inv)],W.items);if(!id){out('Nie masz tego.','sys');return;}if(IT(id).quest){out('Lepiej tego nie wyrzucać — to coś ważnego.','sys');return;}take(id);(S.ground[S.room]=S.ground[S.room]||[]).push(id);out('Odkładasz: '+IT(id).name+'.','sys');}},
+ {k:['ekwipunek','i','inw','plecak','eq'],f:()=>{out(`Złoto: ${S.gold} zł. Broń: ${S.eq.bron?IT(S.eq.bron).name:'—'}, strój: ${S.eq.zbroja?IT(S.eq.zbroja).name:'—'}, amulet: ${S.eq.amulet?IT(S.eq.amulet).name:'—'}.`,'desc');out(S.inv.length?'Niesiesz: '+groupNames(S.inv)+'.':'Plecak jest pusty.','item');}},
+ {k:['zaloz','dobadz','uzbroj','wloz','zaloz'],f:a=>{const id=findId(a,[...new Set(S.inv)],W.items);if(!id){out('Nie masz tego.','sys');return;}const it=IT(id);if(!it.slot){out('Tego nie da się założyć.','sys');return;}if(S.eq[it.slot])S.inv.push(S.eq[it.slot]);take(id);S.eq[it.slot]=id;out(`Zakładasz: ${it.name}.${statLine(it)}`,'good');}},
+ {k:['zdejmij','schowaj'],f:a=>{const s=Object.keys(S.eq).find(s=>S.eq[s]&&namesOf(IT(S.eq[s]),S.eq[s]).some(n=>m1(a,n)));if(!s){out('Nie masz tego na sobie.','sys');return;}S.inv.push(S.eq[s]);out('Zdejmujesz: '+IT(S.eq[s]).name+'.','sys');S.eq[s]=null;}},
+ {k:['uzyj'],f:a=>useItem('uzyj',a)},
+ {k:['wypij','pij'],f:a=>useItem('wypij',a)},
+ {k:['zjedz','jedz'],f:a=>useItem('zjedz',a)},
+ {k:['rozmawiaj','mow','pogadaj','zagadaj','rozmowa','talk'],f:talk},
+ {k:['odpowiedz','opcja'],f:a=>{if(S.dlg)pick(parseInt(a,10));else out('Z nikim nie rozmawiasz.','sys');}},
+ {k:['wpisz','kod','ustaw'],f:enterCode},
+ {k:['powiedz','krzyknij','szepnij'],f:a=>{const c=arr(R().codes).some(c=>test(c.if)&&!S.done[R().id+':code:'+c.id]);if(c)enterCode(a);else out(`Mówisz: „${a}”. Echo niesie twoje słowa między drzewa.`,'sys');}},
+ {k:['atakuj','zabij','a','walcz','atak','bij'],f:a=>{
+   if(C&&!a){out('Już walczysz! Twoje ciosy padają co rundę.','sys');return;}
+   const m=a?LIVE.find(m=>m1(a,m.name)||m1(a,m.id)):LIVE[0];
+   if(!m){const n=findId(a,npcsHere(),W.npcs);if(n){out(W.npcs[n].protect||'Traktat chroni tę istotę. Atak złamałby zasady Baśnioboru.','sys');return;}out('Nie ma tu nikogo do zaatakowania.','sys');return;}
+   if(C&&C.mob===m){out('Już z nim walczysz.','sys');return;}startFight(m);}},
+ {k:['uciekaj','ucieknij','zwiewaj','flee'],f:()=>flee(false)},
+ {k:['umiejetnosci','um','skille','czary'],f:showSkills},
+ {k:['naucz','ucz','trenuj'],f:learn},
+ {k:['czar','uzyjum'],f:a=>{const id=Object.keys(S.skills).find(i=>m1(a,W.skills[i].cmd)||m1(a,W.skills[i].name));if(id)useSkill(id);else out('Nie znasz takiej umiejętności.','sys');}},
+ {k:['zadania','q','questy','dziennik'],f:showQuests},
+ {k:['postac','stat','karta','statystyki'],f:sheet},
+ {k:['oferta','lista','sklep','towary'],f:()=>{const n=shopNpc();if(!n){out('Nikt tu nie handluje.','sys');return;}out(`${g(W.npcs[n].name)} oferuje:`,'say');W.npcs[n].shop.forEach(i=>out(`• ${IT(i).name} — ${price(i,n)} zł${statLine(IT(i))}`,'item'));out('Kupujesz: „kup <rzecz>”. Sprzedajesz: „sprzedaj <rzecz>” (za pół ceny).','hint');}},
+ {k:['kup'],f:a=>{const n=shopNpc();if(!n){out('Nikt tu nie handluje.','sys');return;}const id=findId(a,W.npcs[n].shop,W.items);if(!id){out('Nie ma takiego towaru.','sys');return;}const p=price(id,n);if(S.gold<p){out(`Brakuje ci złota (potrzeba ${p} zł).`,'dmg');return;}S.gold-=p;give(id);out(`Kupujesz: ${IT(id).name} za ${p} zł.`,'good');}},
+ {k:['sprzedaj'],f:a=>{const n=shopNpc();if(!n){out('Nikt tu nie handluje.','sys');return;}const id=findId(a,[...new Set(S.inv)],W.items);if(!id){out('Nie masz tego.','sys');return;}if(IT(id).quest){out(`${g(W.npcs[n].name)} kręci głową: „Tego nie kupię”.`,'sys');return;}const p=price(id,n,true);take(id);S.gold+=p;out(`Sprzedajesz: ${IT(id).name} za ${p} zł.`,'good');run((W.npcs[n].onSell||{})[id]);}},
+ {k:['przepisy','receptury'],f:()=>{const k=Object.entries(W.recipes).filter(([i,r])=>S.talent==='alchemik'||test(r.if));if(!k.length){out('Nie znasz jeszcze żadnych przepisów. Może ktoś w Baśnioborze cię nauczy?','sys');return;}k.forEach(([i,r])=>out(`${IT(r.gives).name}: `+Object.entries(r.needs).map(([n,c])=>`${IT(n).name} ×${c}`).join(', ')+` [warz ${IT(r.gives).name}]`,'item'));out(S.talent==='alchemik'?'Jako mistrz eliksirów warzysz wszędzie i dostajesz podwójną porcję.':'Warzyć można tylko przy kociołku.','hint');}},
+ {k:['warz','uwarz','przyrzadz'],f:a=>{
+   if(!R().kociol&&S.talent!=='alchemik'){out('Potrzebujesz kociołka. Jest jeden w kuchni.','sys');return;}
+   const k=Object.entries(W.recipes).filter(([i,r])=>S.talent==='alchemik'||test(r.if));const e=k.find(([i,r])=>namesOf(IT(r.gives),r.gives).some(n=>m1(a,n)));
+   if(!e){out('Nie znasz takiego przepisu. Wpisz „przepisy”.','sys');return;}const r=e[1];
+   if(!Object.entries(r.needs).every(([n,c])=>count(n)>=c)){out('Brakuje składników.','dmg');return;}
+   Object.entries(r.needs).forEach(([n,c])=>take(n,c));const n=S.talent==='alchemik'?2:1;give(r.gives,n);advance(15);out(`Warzysz: ${IT(r.gives).name}${n>1?' ×2':''}.`,'good');gainXp(5);}},
+ {k:['zbieraj','szukaj','zbierz'],f:()=>{
+   const r=R();if(!r.gather){out('Nie ma tu nic do zebrania.','sys');return;}if(C){out('Nie w trakcie walki!','dmg');return;}
+   if(S.gathered[r.id]&&S.t-S.gathered[r.id]<240){out('Już tu przeszuka«łeś|łaś» każdy kąt. Wróć za kilka godzin.','sys');return;}
+   S.gathered[r.id]=S.t;advance(20);const bonus=['alchemik','odkrywca'].includes(S.talent)?1.5:1;let got=[];
+   for(const x of r.gather)if(test(x.if)&&Math.random()<Math.min(1,x.p*bonus)){give(x.item);got.push(x.item);}
+   out(got.length?'Zbierasz: '+groupNames(got)+'.':'Szukasz przez chwilę, ale nic nie znajdujesz.',got.length?'good':'sys');}},
+ {k:['odpocznij','spij','sen','odpoczywaj','spac'],f:()=>{
+   if(C){out('Nie możesz odpoczywać w walce!','dmg');return;}if(LIVE.some(m=>m.aggro)){out('Nie tutaj — coś cię obserwuje.','dmg');return;}
+   const r=R();if(r.rest&&isNight()){const to=((7*60-S.t%1440)+1440)%1440;out('Kładziesz się i zasypiasz…','sys');advance(to);S.hp=maxhp();S.mp=maxmp();out('Budzisz się wypoczęt«y|a». Jest ranek.','good');}
+   else if(r.rest){advance(60);S.hp=Math.min(maxhp(),S.hp+Math.round(maxhp()*.6));S.mp=Math.min(maxmp(),S.mp+Math.round(maxmp()*.6));out('Odpoczywasz godzinę w wygodnym miejscu.','good');}
+   else{advance(30);S.hp=Math.min(maxhp(),S.hp+Math.round(maxhp()*.25));S.mp=Math.min(maxmp(),S.mp+Math.round(maxmp()*.25));out('Siadasz na chwilę i łapiesz oddech.','sys');}
+   spawnHere();aggroCheck();}},
+ {k:['podroz','podrozuj','mapa','wyrusz'],f:a=>{
+   const r=R();if(!r.travel){out('Stąd nie da się wyruszyć w daleką podróż. Szukaj mapy azylów w gabinecie Stana.','sys');return;}
+   const opts=Object.entries(W.travel).filter(([i,t])=>t.room!==S.room&&(W.rooms[t.room]||{}).region!==r.region&&test(t.if));
+   if(!opts.length){out('Mapa azylów milczy. Rycerze Świtu jeszcze ci nie ufają.','sys');return;}
+   if(!a){out('Dokąd? Wpisz „podróż <cel>”:','hint');opts.forEach(([i,t])=>out(`• ${t.name}${t.desc?' — '+t.desc:''}`,'exits'));return;}
+   const e=opts.find(([i,t])=>m1(a,t.name)||m1(a,i));if(!e){out('Nie znasz drogi w takie miejsce.','sys');return;}
+   out(`Ruszasz w drogę: ${e[1].name}. Mijają godziny…`,'magic');advance(e[1].hours?e[1].hours*60:240);S.prev=null;moveTo(e[1].room);}},
+ {k:['czas','godzina','zegarek'],f:()=>out('Jest '+timeStr()+'.','sys')},
+ {k:['czekaj','poczekaj','wait'],f:a=>{
+   if(C){out('Nie możesz czekać w trakcie walki!','dmg');return;}
+   let h=parseInt(a,10);if(!h||h<1)h=1;h=Math.min(h,12);
+   if(R().zone!=='dom'&&h>2){h=2;out('Poza domem nie czekasz dłużej niż 2 godziny naraz.','sys');}
+   out(`Czekasz ${h} h…`,'sys');
+   for(let i=0;i<h;i++){advance(60);S.hp=Math.min(maxhp(),S.hp+Math.round(maxhp()*.1));S.mp=Math.min(maxmp(),S.mp+Math.round(maxmp()*.1));if(C)return;if(R().zone!=='dom'){spawnHere();if(LIVE.some(m=>m.aggro)){aggroCheck();return;}}}
+   out('Jest '+timeStr()+'.','sys');}},
+ {k:['pomoc','?','komendy','help'],f:help},
+ {k:['zapisz','save'],f:()=>{save(true);}},
+ {k:['wczytaj','menu','opcje'],f:()=>menu()}
+];
+const ACTION_VERBS=['nacisnij','wcisnij','pociagnij','pchnij','przekrec','obroc','otworz','zamknij','dotknij','doj','wydoj','nakarm','wyrwij','rozwiaz','zawiaz','zapal','zgas','poloz','wloz','wrzuc','zadzwon','uderz','wejdz','wypusc','zlap','plyn','wiosluj','dmuchnij','przetnij','podnies'];
+
+function exec(raw){
+  raw=String(raw||'').trim();if(!raw||!S)return;
+  out('› '+raw,'me');
+  const n=norm(raw);const [v0,...rest]=n.split(' ');const arg=rest.join(' ');
+  if(S.dlg&&/^\d+$/.test(v0)){lastVerb='odpowiedz';pick(parseInt(v0,10));return post();}
+  if(S.dlg&&!['odpowiedz','opcja'].includes(v0))S.dlg=null;
+  if(DIRA[n]){lastVerb='idz';go(n);return post();}
+  if(/^[0-9]+$/.test(n)&&arr(R().codes).some(c=>test(c.if)&&!S.done[R().id+':code:'+c.id])){lastVerb='wpisz';enterCode(n);return post();}
+  if(tryAction(v0,arg)){lastVerb=v0;return post();}
+  const sk=Object.keys(S.skills).find(i=>norm(W.skills[i].cmd)===v0);
+  if(sk){lastVerb='umiejetnosc';useSkill(sk);return post();}
+  const c=CMDS.find(c=>c.k.includes(v0));
+  if(c){lastVerb=c.k[0];c.f(arg,raw);return post();}
+  const ex=exitsOf(R());if(Object.keys(ex).some(k=>!DIRS[k]&&(m1(n,k)||m1(n,exitName(R(),k))))){lastVerb='idz';go(n);return post();}
+  if(ACTION_VERBS.includes(v0)){lastVerb=v0;out('Nic takiego tu nie zrobisz.','sys');return post();}
+  out('Nie rozumiem. Wpisz „pomoc”, by zobaczyć listę poleceń.','sys');post();
+}
+function post(){checkQuests();lastVerb='';renderAll();save();}
+
+/* ---------- interfejs ---------- */
+function bar(id,t,v,m,lab){$('#b'+id).style.width=clamp(m?v/m*100:0,0,100)+'%';$('#t'+id).textContent=`${lab} ${Math.max(0,Math.round(v))}/${m}`;}
+function renderStats(){
+  if(!S)return;const T=W.talents[S.talent];
+  $('#sName').textContent=S.name;$('#sTal').textContent=g(T.name);$('#sLvl').textContent=S.lvl;
+  bar('Hp',0,S.hp,maxhp(),'PŻ');bar('Mp',0,S.mp,maxmp(),'PM');bar('Xp',0,S.xp,xpNeed(S.lvl),'PD');
+  $('#sGold').textContent=S.gold;$('#sAD').textContent=`Atak ${patk()} · Obrona ${pdef()}`;
+  const st=$('#sTime');st.textContent=`Dz. ${day()} ${String(hour()).padStart(2,'0')}:${String(S.t%60).padStart(2,'0')} ${isNight()?'noc':'dzień'}`;st.classList.toggle('night',isNight());
+  $('#sSight').textContent=sight()?(T.sight?'widzisz magię':'mleko: '+Math.max(0,Math.round((S.sightUntil-S.t)/60))+' h'):'';
+}
+function renderSide(){
+  if(!S)return;const T=W.talents[S.talent];const h=[];
+  h.push('<h3>Postać</h3>');
+  [['Talent',g(T.name)],['Trudność',DIFF[S.diff].name],['Unik / kryt.',Math.round(S.dodge*100)+'% / '+Math.round(S.crit*100)+'%'],['Punkty umiejętności',S.sp]].forEach(([a,b])=>h.push(`<div class="r"><span>${esc(a)}</span><span>${esc(b)}</span></div>`));
+  h.push('<h3>Wyposażenie</h3>');[['Broń','bron'],['Strój','zbroja'],['Amulet','amulet']].forEach(([a,s])=>h.push(`<div class="r"><span>${a}</span><span>${esc(S.eq[s]?IT(S.eq[s]).name:'—')}</span></div>`));
+  h.push(`<p>${esc(S.inv.length?groupNames(S.inv):'Plecak pusty')}</p>`);
+  h.push('<h3>Reputacja</h3>');Object.entries(S.rep).forEach(([k,v])=>h.push(`<div class="r"><span>${esc(REPN[k]||k)}</span><span>${v}</span></div>`));
+  h.push('<h3>Zadania</h3>');const act=Object.entries(S.quests).filter(([i,s])=>!s.done&&W.quests[i]);
+  if(!act.length)h.push('<p>Brak aktywnych zadań.</p>');act.forEach(([id,s])=>{const q=W.quests[id];h.push(`<p><b style="color:var(--cya)">${esc(q.name)}</b><br>${esc(g(q.stages[s.stage]?q.stages[s.stage].t:''))}</p>`);});
+  h.push(`<h3>Notatnik</h3><p>${S.notes.length} wpisów — „notatnik”.</p>`);
+  $('#side').innerHTML=h.join('');
+}
+function renderHint(){
+  if(!S){$('#hint').textContent='';return;}let t='';
+  for(const [id,s] of Object.entries(S.quests)){if(s.done)continue;const q=W.quests[id];const st=q&&q.stages[s.stage];if(st&&st.hint){t=st.hint;if(q.tutorial)break;}}
+  if(C)t='Walka trwa: ciosy padają co 2 s. Używaj umiejętności i eliksirów, albo „uciekaj”.';
+  $('#hint').textContent=g(t);
+}
+function renderActions(){
+  const A=$('#acts');if(!S){A.innerHTML='';return;}const b=[];
+  const add=(label,cmd,cls)=>b.push(`<button type="button" data-c="${esc(cmd)}" class="${cls||''}">${esc(g(label))}</button>`);
+  const sep=()=>b.push('<span class="sep"></span>');
+  if(S.dlg){const nd=W.npcs[S.dlg.npc].nodes[S.dlg.node];S.dlg.opts.forEach((oi,k)=>add(`${k+1}. ${nd.o[oi].t}`,String(k+1),'opt'));add('Zakończ rozmowę','patrz','dim');}
+  else if(C){add('Atak: '+C.mob.name+` ${Math.max(0,C.mob.hp)}/${C.mob.maxhp}`,'atakuj','red');
+    Object.keys(S.skills).forEach(id=>{const sk=W.skills[id];const cd=S.cd[id]||0;add(`${sk.name}${cd?' ('+cd*2+'s)':''} · ${sk.mp} PM`,sk.cmd,cd||S.mp<sk.mp?'mag off':'mag');});
+    const pot=[...new Set(S.inv)].find(i=>IT(i).heal&&IT(i).type==='eliksir')||[...new Set(S.inv)].find(i=>IT(i).heal);if(pot)add('Wypij: '+IT(pot).name,(IT(pot).type==='jedzenie'?'zjedz ':'wypij ')+IT(pot).name,'good');
+    const r=R();arr(r.actions).filter(a=>a.combat&&test(a.if)).forEach(a=>add(a.label||a.v[0],a.cmd||a.v[0]+' '+arr(a.o)[0],'good'));
+    add('Uciekaj','uciekaj','dim');}
+  else{const r=R();const ex=exitsOf(r);Object.keys(ex).forEach(k=>add('→ '+exitName(r,k),DIRS[k]?k:exitName(r,k),'ex'));sep();
+    npcsHere().filter(seen).forEach(id=>add('Rozmawiaj: '+W.npcs[id].name,'rozmawiaj '+(W.npcs[id].key||W.npcs[id].name),'opt'));
+    LIVE.forEach(m=>add('Atakuj: '+m.name,'atakuj '+m.name,'red'));
+    [...new Set(S.ground[r.id]||[])].forEach(i=>add('Weź: '+IT(i).name,'weź '+IT(i).name,'good'));
+    featuresHere().filter(([k,f])=>!f.hidden).forEach(([k,f])=>add('Zbadaj: '+k,'zbadaj '+k,'dim'));
+    arr(r.actions).filter(a=>a.label&&test(a.showIf||a.if)).forEach(a=>add(a.label,a.cmd||a.v[0]+' '+arr(a.o)[0],'mag'));
+    if(arr(r.codes).some(c=>test(c.if)&&!S.done[r.id+':code:'+c.id]))add('Wpisz kod / odpowiedź…','@wpisz ','mag');
+    if(shopNpc())add('Oferta','oferta','opt');if(r.rest)add('Odpocznij','odpocznij','good');if(r.gather)add('Zbieraj','zbieraj','good');
+    if(r.travel)add('Podróż','podróż','ex');if(r.kociol||S.talent==='alchemik')add('Przepisy','przepisy','dim');
+    sep();add('Patrz','patrz','dim');add('Ekwipunek','ekwipunek','dim');add('Zadania','zadania','dim');add('Notatnik','notatnik','dim');add(S.sp?'Umiejętności (+'+S.sp+')':'Umiejętności','umiejętności',S.sp?'opt':'dim');add('Postać','postać','dim');add('Pomoc','pomoc','dim');}
+  A.innerHTML=b.join('');
+}
+function renderAll(){renderStats();renderSide();renderHint();renderActions();}
+
+/* ---------- zapis ---------- */
+function save(loud){if(!S)return;try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));if(loud)out('Gra zapisana w tej przeglądarce. Aby przenieść ją na inne urządzenie: Menu → Eksport zapisu.','good');}catch(e){if(loud)out('Nie udało się zapisać w przeglądarce — użyj Menu → Eksport zapisu.','dmg');}}
+function loadSave(){try{const s=localStorage.getItem(SAVE_KEY);return s?JSON.parse(s):null;}catch(e){return null;}}
+function fixState(s){const base=newState(s.name||'Wędrowiec',s.gender||'m',W.talents[s.talent]?s.talent:Object.keys(W.talents)[0],DIFF[s.diff]?s.diff:'normalny');for(const k of Object.keys(base))if(s[k]===undefined)s[k]=base[k];if(!W.rooms[s.room])s.room=W.start.room;return s;}
+function startLoaded(s){S=fixState(s);C=null;LIVE=[];closeModal();LOG.innerHTML='';out(`Witaj z powrotem, ${S.name}.`,'lvl');document.body.classList.toggle('night',isNight());S.dlg=null;spawnHere();look();}
+const enc=o=>btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+const dec=t=>JSON.parse(decodeURIComponent(escape(atob(String(t).trim()))));
+
+/* ---------- okna (modal) ---------- */
+let MACT={};
+function modal(html,acts){$('#mdl').innerHTML=html;MACT=acts||{};$('#ov').hidden=false;PAUSE=true;const f=$('#mdl').querySelector('input,button.pri,button');if(f)setTimeout(()=>f.focus(),30);}
+function closeModal(){$('#ov').hidden=true;PAUSE=false;if(matchMedia('(min-width:900px)').matches)$('#cmd').focus();}
+$('#mdl').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&MACT[b.dataset.a])MACT[b.dataset.a](b.dataset.v,b);});
+$('#mdl').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input[type=text]')){const p=$('#mdl').querySelector('button.pri');if(p)p.click();}});
+const NG={};
+function titleScreen(){
+  const sv=loadSave();
+  modal(`<pre class="logo">${esc(W.art.logo||'BAŚNIOBÓR')}</pre><h2>Baśniobór — tekstowa przygoda</h2>
+  <p>Gra w stylu MUD-a: wpisujesz polecenia po polsku albo klikasz przyciski. Walka toczy się w czasie rzeczywistym, noc jest groźna, a szyfry trzeba łamać samodzielnie — wskazówki zapisują się w notatniku.</p>
+  <div class="row">${sv?`<button data-a="cont" class="pri">Kontynuuj: ${esc(sv.name||'')}, poz. ${esc(sv.lvl||1)}</button>`:''}<button data-a="new" class="${sv?'':'pri'}">Nowa gra</button><button data-a="imp">Wczytaj zapis z tekstu</button><button data-a="packs">Paczki świata</button></div>
+  <p class="small">Nieoficjalna gra fanowska inspirowana serią „Baśniobór” Brandona Mulla. Załadowane paczki: ${esc(W.packs.map(p=>p.name).join(', '))}.</p>`,
+  {cont:()=>startLoaded(loadSave()),new:()=>ngName(),imp:()=>importScreen(titleScreen),packs:()=>packsScreen(titleScreen)});
+}
+function ngName(){
+  modal(`<h2>Kim jesteś?</h2><p>Stan Sorenson, opiekun rezerwatu, zaprosił cię do Baśnioboru tego samego lata, gdy przyjeżdżają jego wnuki. Podaj imię i formę, w jakiej gra ma się do ciebie zwracać.</p>
+  <label for="ngn">Imię</label><input type="text" id="ngn" maxlength="20" value="${esc(NG.name||'')}">
+  <div class="row"><button data-a="gm" class="${NG.gender!=='f'?'sel':''}">Mężczyzna („poszedłeś”)</button><button data-a="gf" class="${NG.gender==='f'?'sel':''}">Kobieta („poszłaś”)</button></div>
+  <p class="err" id="ngerr"></p><div class="row"><button data-a="back">Wstecz</button><button data-a="next" class="pri">Dalej: talent</button></div>`,
+  {gm:()=>{NG.name=$('#ngn').value;NG.gender='m';ngName();},gf:()=>{NG.name=$('#ngn').value;NG.gender='f';ngName();},back:titleScreen,
+   next:()=>{const n=$('#ngn').value.trim().replace(/\s+/g,' ');if(n.length<2){$('#ngerr').textContent='Imię musi mieć co najmniej 2 znaki.';return;}NG.name=n;NG.gender=NG.gender||'m';ngTalent();}});
+}
+function ngTalent(){
+  const old=S;S={gender:NG.gender,name:NG.name};
+  const cards=Object.entries(W.talents).map(([id,t])=>`<button class="card ${NG.talent===id?'sel':''}" data-a="pick" data-v="${esc(id)}"><b>${esc(g(t.name))}</b>${esc(g(t.desc))}<small>PŻ ${t.hp} · PM ${t.mp} · atak ${t.atk} · obrona ${t.def} · unik ${Math.round(t.dodge*100)}%<br>Pierwsza umiejętność: ${esc(W.skills[t.skills[0]].name)}<br>${esc(g(t.perk))}</small></button>`).join('');
+  S=old;
+  modal(`<h2>Wybierz talent</h2><p>Talent decyduje o umiejętnościach, statystykach i o tym, jak rozwiążesz niektóre zagadki.</p><div class="cards">${cards}</div><p class="err" id="ngerr"></p><div class="row"><button data-a="back">Wstecz</button><button data-a="next" class="pri">Dalej: trudność</button></div>`,
+  {pick:v=>{NG.talent=v;ngTalent();},back:ngName,next:()=>{if(!NG.talent){$('#ngerr').textContent='Wybierz talent.';return;}ngDiff();}});
+}
+function ngDiff(){
+  const cards=Object.entries(DIFF).map(([id,d])=>`<button class="card ${NG.diff===id?'sel':''}" data-a="pick" data-v="${id}"><b>${d.name}</b>${esc(d.desc)}<small>Siła ciosów wrogów: ×${d.dmg}</small></button>`).join('');
+  modal(`<h2>Poziom trudności</h2><div class="cards">${cards}</div><div class="row"><button data-a="back">Wstecz</button><button data-a="go" class="pri">Wyrusz do Baśnioboru</button></div>`,
+  {pick:v=>{NG.diff=v;ngDiff();},back:ngTalent,go:()=>{NG.diff=NG.diff||'normalny';newGame();}});
+}
+function newGame(){
+  S=newState(NG.name,NG.gender,NG.talent,NG.diff);C=null;LIVE=[];closeModal();LOG.innerHTML='';
+  run(W.start.intro);startQuest(W.start.quest);moveTo(W.start.room);save();
+}
+function menu(){
+  modal(`<h2>Menu</h2><div class="row"><button data-a="close" class="pri">Wróć do gry</button><button data-a="save">Zapisz teraz</button><button data-a="exp">Eksport zapisu</button><button data-a="imp">Import zapisu</button><button data-a="packs">Paczki świata</button><button data-a="help">Pomoc</button><button data-a="new">Nowa gra</button></div>
+  <p class="small">Gra zapisuje się sama w tej przeglądarce. Eksport daje tekst, który wkleisz na innym urządzeniu.</p>`,
+  {close:closeModal,save:()=>{closeModal();save(true);},exp:exportScreen,imp:()=>importScreen(menu),packs:()=>packsScreen(menu),help:()=>{closeModal();help();},
+   new:()=>modal('<h2>Nowa gra?</h2><p>Obecny zapis w przeglądarce zostanie zastąpiony, gdy zaczniesz nową postać. Jeśli chcesz go zachować, najpierw zrób eksport.</p><div class="row"><button data-a="no" class="pri">Anuluj</button><button data-a="yes">Tak, nowa postać</button></div>',{no:menu,yes:()=>{for(const k in NG)delete NG[k];ngName();}})});
+}
+function exportScreen(){
+  modal(`<h2>Eksport zapisu</h2><p>Skopiuj ten tekst i zachowaj go. Wklej go w „Import zapisu” na innym urządzeniu.</p><textarea id="ex" readonly>${esc(enc(S))}</textarea><p id="cpm" class="small"></p><div class="row"><button data-a="copy" class="pri">Kopiuj</button><button data-a="back">Wstecz</button></div>`,
+  {copy:()=>{const t=$('#ex');t.select();(navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>$('#cpm').textContent='Skopiowano.').catch(()=>{$('#cpm').textContent='Zaznaczono tekst — skopiuj go ręcznie.';});},back:menu});
+}
+function importScreen(back){
+  modal(`<h2>Import zapisu</h2><p>Wklej tekst z eksportu.</p><textarea id="im"></textarea><p class="err" id="ime"></p><div class="row"><button data-a="go" class="pri">Wczytaj</button><button data-a="back">Wstecz</button></div>`,
+  {go:()=>{try{const s=dec($('#im').value);if(!s||!s.name||!s.talent)throw 0;startLoaded(s);save();}catch(e){$('#ime').textContent='To nie wygląda na poprawny zapis.';}},back:()=>(back||menu)()});
+}
+const SAMPLE_PACK={id:'moja-paczka',name:'Moja pierwsza paczka',version:1,
+  rooms:{lesna_kapliczka:{name:'Leśna kapliczka',region:'basniobor',zone:'las',art:'      /\\\n     /  \\\n    / ++ \\\n   |  []  |\n   |______|\n  ,,,,,,,,,,,',
+    desc:'Mała kapliczka porośnięta mchem. Ktoś zostawia tu drobne dary.',exits:{e:'skraj_lasu'},
+    features:{kapliczka:{desc:'W szczelinie tkwi stara moneta.',once:true,do:[{gold:5},{xp:10}]}}}},
+  patch:{rooms:{skraj_lasu:{exits:{w:'lesna_kapliczka'}}}}};
+function packsScreen(back){
+  const stored=getStoredPacks();
+  modal(`<h2>Paczki świata</h2><p>Świat gry jest zbudowany z paczek danych. Dodaj własną paczkę (plik .json albo wklejony tekst), aby dopisać lokacje, postacie, potwory i zadania. Paczka „patch” może dołączać nowe wyjścia do istniejących lokacji.</p>
+  <p class="small">Załadowane: ${esc(W.packs.map(p=>p.name+' v'+p.version).join(', '))}</p>
+  <label for="pf">Plik paczki (.json)</label><input type="file" id="pf" accept=".json,application/json">
+  <p><label for="pt">albo wklej JSON:</label></p><textarea id="pt"></textarea><p class="err" id="pe"></p>
+  <div class="row"><button data-a="add" class="pri">Dodaj paczkę</button><button data-a="sample">Pokaż szablon</button><button data-a="copy">Kopiuj tekst</button>${stored.length?'<button data-a="clear">Usuń zapisane paczki ('+stored.length+')</button>':''}<button data-a="back">Wstecz</button></div>`,
+  {add:async()=>{let txt=$('#pt').value.trim();const f=$('#pf').files[0];if(f)txt=await f.text();
+     try{const p=JSON.parse(txt);registerPack(p);stored.push(p);localStorage.setItem(PACK_KEY,JSON.stringify(stored));$('#pe').style.color='var(--grn)';$('#pe').textContent='Dodano paczkę „'+(p.name||p.id)+'”. Działa od razu i wczyta się przy następnym otwarciu gry.';}
+     catch(e){$('#pe').style.color='';$('#pe').textContent='Błąd paczki: '+e.message;}},
+   sample:()=>{$('#pt').value=JSON.stringify(SAMPLE_PACK,null,2);},
+   copy:()=>{const t=$('#pt');t.select();if(navigator.clipboard)navigator.clipboard.writeText(t.value).catch(()=>{});},
+   clear:()=>{try{localStorage.removeItem(PACK_KEY);}catch(e){}$('#pe').textContent='Usunięto. Odśwież stronę, by wczytać świat bez nich.';},
+   back:()=>(back||menu)()});
+}
+function getStoredPacks(){try{return JSON.parse(localStorage.getItem(PACK_KEY)||'[]');}catch(e){return [];}}
+
+/* ---------- start ---------- */
+const HIST=[];let hi=0;
+function boot(){
+  getStoredPacks().forEach(p=>{try{registerPack(p);}catch(e){}});
+  $('#cmdf').addEventListener('submit',e=>{e.preventDefault();const i=$('#cmd');const v=i.value;if(v.trim()){HIST.push(v);hi=HIST.length;}i.value='';exec(v);});
+  $('#cmd').addEventListener('keydown',e=>{if(e.key==='ArrowUp'&&hi>0){hi--;e.target.value=HIST[hi];e.preventDefault();}else if(e.key==='ArrowDown'){hi=Math.min(HIST.length,hi+1);e.target.value=HIST[hi]||'';e.preventDefault();}});
+  $('#acts').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;const c=b.dataset.c;if(c[0]==='@'){const i=$('#cmd');i.value=c.slice(1);i.focus();return;}exec(c);});
+  $('#menuBtn').addEventListener('click',()=>{if(S)menu();else titleScreen();});
+  $('#artBtn').addEventListener('click',e=>{const s=$('#scene');s.classList.toggle('off');e.currentTarget.setAttribute('aria-pressed',String(!s.classList.contains('off')));});
+  if(matchMedia('(max-width:600px)').matches&&innerHeight<640)$('#scene').classList.add('off');
+  setInterval(()=>{
+    if(!S||PAUSE)return;tickN++;advance(1);
+    if(C)round();else{S.hp=Math.min(maxhp(),S.hp+Math.max(1,Math.round(maxhp()*.02)));S.mp=Math.min(maxmp(),S.mp+Math.max(1,Math.round(maxmp()*.03)));if(tickN%30===0&&!LIVE.length&&isNight()&&['las','zakazane'].includes(R().zone)){spawnHere();if(LIVE.length)out('Z ciemności wyłania się: '+LIVE.map(m=>m.name).join(', ')+'!','mob');}aggroCheck();}
+    for(const k in S.cd)if(S.cd[k]>0)S.cd[k]--;
+    checkQuests();renderStats();if(C||tickN%3===0){renderActions();renderHint();}
+    if(tickN%15===0){renderSide();save();}
+  },2000);
+  titleScreen();
+}
+window.BAS.boot=boot;window.BAS.paintArt=paintArt;window.BAS.exec=exec;window.BAS.state=()=>S;
+}
+
+</script>
+<script>
+/* ===== PACZKA BAZOWA: talenty, umiejętności, przedmioty, potwory ===== */
+BAS.registerPack({
+id:'rdzen',name:'Rdzeń świata',version:1,
+start:{room:'droga',respawn:'sypialnia',hour:10,quest:'samouczek',intro:[
+ {say:'Samochód znika za zakrętem leśnej drogi. Zostajesz sam«|a» z plecakiem i listem od Stana Sorensona: „Przyjedź na lato. Mam dla ciebie pracę, o jakiej nawet nie «marzyłeś|marzyłaś»”.'},
+ {say:'Nie wiesz jeszcze, że posiadłość Sorensonów to **Baśniobór** — jeden z ostatnich azylów magicznych istot na świecie.'},
+ {sys:'Tego samego lata do dziadków przyjeżdżają ich wnuki, Kendra i Seth. Twoja historia potoczy się obok ich przygód.'}
+]},
+talents:{
+ wrozkowa:{name:'Wróżkow«y|a»',desc:'Nosisz w sobie światło wróżek. Widzisz magiczne istoty bez mleka, czytasz runy wróżek, a twój blask pali istoty mroku.',perk:'Stały wzrok magiczny, czytanie run wróżek, sympatia wróżek.',sight:true,hp:70,mp:55,atk:7,def:3,dodge:.08,crit:.05,gold:15,items:['kij','eliksir_zdrowia'],rep:{wrozki:10},grow:{hp:9,mp:7,atk:1.4,def:.7},skills:['blask','uzdrowienie','tarcza_swiatla','wezwanie_wrozek']},
+ zaklinacz:{name:'Zaklinacz«|ka» cieni',desc:'Ciemność cię nie przeraża. Istoty mroku rzadko atakują cię pierwsze, a nieumarłych potrafisz uspokoić szeptem.',perk:'Istoty mroku nie atakują pierwsze; dostrzegasz słabości upiorów i cieni.',hp:80,mp:45,atk:8,def:3,dodge:.1,crit:.06,gold:15,items:['noz'],grow:{hp:10,mp:5,atk:1.6,def:.8},skills:['dotyk_cienia','szept_cieni','mgla','armia_cieni']},
+ alchemik:{name:'Mistrz«|yni» eliksirów',desc:'Rozpoznajesz każde zioło w lesie. Warzysz bez kociołka i zawsze wychodzi ci podwójna porcja.',perk:'Warzysz wszędzie (×2), znasz wszystkie przepisy, częściej znajdujesz składniki.',hp:75,mp:40,atk:7,def:3,dodge:.07,crit:.06,gold:20,items:['kij','eliksir_zdrowia','eliksir_zdrowia','ziele','ziele'],grow:{hp:9,mp:6,atk:1.5,def:.8},skills:['rzut_eliksirem','mikstura','opary','wielki_wywar']},
+ pogromca:{name:'Pogrom«ca|czyni» smoków',desc:'Silne ramię i serce, którego nie złamie smoczy strach. Najlepiej z wszystkich znosisz długą walkę.',perk:'Odporność na smoczy strach — możesz rozmawiać ze smokami twarzą w twarz.',hp:110,mp:22,atk:11,def:6,dodge:.05,crit:.07,gold:10,items:['noz','kurtka'],grow:{hp:14,mp:3,atk:2,def:1.2},skills:['potezny_cios','okrzyk','smocza_skora','smoczy_ryk']},
+ czarodziej:{name:'Czarodziej«|ka»',desc:'Jak Agad, strażnik dawnej wiedzy: władasz czystą mocą i czytasz zapomniane pisma, runy i szyfry bębnów.',perk:'Duży zapas many; odczytujesz dawne języki, runy i kody bez kluczy.',hp:62,mp:75,atk:6,def:2,dodge:.06,crit:.05,gold:15,items:['rozdzka','eliksir_many'],grow:{hp:7,mp:9,atk:1.2,def:.6},skills:['pocisk_mocy','tarcza_mocy','blyskawica','wiezienie']},
+ odkrywca:{name:'Odkryw«ca|czyni»',desc:'Jak Patton Burgess: śmiał«y|a», zwinn«y|a» i ciekaw«y|a» świata. Otwierasz zamki, zauważasz ukryte rzeczy, a szczęście ci sprzyja.',perk:'Wytrych otwiera proste zamki, przy badaniu widzisz więcej, częściej trafiasz krytycznie.',hp:85,mp:28,atk:9,def:4,dodge:.14,crit:.12,gold:40,items:['noz','wytrych','lina'],grow:{hp:11,mp:4,atk:1.7,def:.9},skills:['celny_cios','unik','pulapka','instynkt']}
+},
+skills:{
+ blask:{name:'Blask',cmd:'blask',type:'dmg',power:1.4,mp:8,cd:3,lvl:1,vs:'dark',vsMult:1.8,msg:'Z twoich dłoni bije oślepiające światło wróżek!',desc:'Promień światła; podwójnie rani istoty mroku.'},
+ uzdrowienie:{name:'Uzdrowienie',cmd:'uzdrowienie',type:'heal',flat:25,pct:.1,mp:12,cd:5,lvl:2,desc:'Leczy rany ciepłym światłem (także poza walką).'},
+ tarcza_swiatla:{name:'Tarcza światła',cmd:'tarcza',type:'buff',buf:{def:6,t:4},mp:10,cd:8,lvl:3,msg:'Otacza cię migotliwa poświata.',desc:'Podnosi obronę na kilka rund.'},
+ wezwanie_wrozek:{name:'Wezwanie wróżek',cmd:'wezwanie',type:'dmg',power:3,stun:1,mp:25,cd:12,lvl:5,vs:'dark',vsMult:1.5,msg:'Rój wróżek spada na wroga jak deszcz iskier!',desc:'Potężny atak, który oszałamia.'},
+ dotyk_cienia:{name:'Dotyk cienia',cmd:'dotyk',type:'dot',power:1.3,turns:4,mp:8,cd:4,lvl:1,msg:'Twoja dłoń ciemnieje. Zimno wsącza się we wroga.',desc:'Rani i zatruwa chłodem na kilka rund.'},
+ szept_cieni:{name:'Szept cieni',cmd:'szept',type:'pacify',mp:10,cd:6,lvl:2,msg:'Szepczesz w języku, którego nie powinno się znać…',desc:'Uspokaja istotę mroku lub nieumarłego (nie działa na bossów).'},
+ mgla:{name:'Mgła',cmd:'mgla',type:'buff',buf:{dodge:.35,t:3},mp:10,cd:8,lvl:3,msg:'Spowija cię gęsta, szara mgła.',desc:'Bardzo podnosi szansę uniku.'},
+ armia_cieni:{name:'Armia cieni',cmd:'armia',type:'dmg',power:2.8,stun:2,mp:25,cd:12,lvl:5,msg:'Twój cień rozdziela się na dziesiątki postaci!',desc:'Potężny atak, długie oszołomienie.'},
+ rzut_eliksirem:{name:'Rzut eliksirem',cmd:'rzut',type:'dmg',power:1.5,mp:6,cd:3,lvl:1,msg:'Ciskasz fiolką — szkło pęka w obłoku iskier!',desc:'Wybuchowa mikstura.'},
+ mikstura:{name:'Mikstura lecznicza',cmd:'mikstura',type:'heal',flat:30,pct:.05,mp:10,cd:5,lvl:2,desc:'Szybki łyk z ukrytej fiolki (także poza walką).'},
+ opary:{name:'Trujące opary',cmd:'opary',type:'dot',power:1.5,turns:5,mp:10,cd:6,lvl:3,msg:'Zielony dym oplata wroga.',desc:'Trucizna działająca przez kilka rund.'},
+ wielki_wywar:{name:'Wielki wywar',cmd:'wywar',type:'dmg',power:3,stun:1,mp:22,cd:12,lvl:5,msg:'Kocioł w miniaturze eksploduje ogniem i lodem!',desc:'Potężna eksplozja z oszołomieniem.'},
+ potezny_cios:{name:'Potężny cios',cmd:'cios',type:'dmg',power:1.8,mp:5,cd:3,lvl:1,msg:'Bierzesz zamach z całej siły!',desc:'Silne uderzenie.'},
+ okrzyk:{name:'Okrzyk bojowy',cmd:'okrzyk',type:'dmg',power:.6,stun:2,mp:6,cd:6,lvl:2,msg:'Twój okrzyk wstrząsa powietrzem!',desc:'Oszałamia wroga na 2 rundy.'},
+ smocza_skora:{name:'Smocza skóra',cmd:'skora',type:'buff',buf:{def:8,t:5},mp:8,cd:10,lvl:3,msg:'Twoje ciało twardnieje jak łuska.',desc:'Duża premia do obrony.'},
+ smoczy_ryk:{name:'Smoczy ryk',cmd:'ryk',type:'dmg',power:3.2,stun:1,mp:15,cd:12,lvl:5,vs:'dragon',vsMult:1.5,msg:'Ryczysz jak smok — ziemia drży!',desc:'Ogromne obrażenia, mocniejsze na smoki.'},
+ pocisk_mocy:{name:'Pocisk mocy',cmd:'pocisk',type:'dmg',power:1.6,mp:7,cd:2,lvl:1,msg:'Z różdżki wystrzeliwuje błękitna kula!',desc:'Szybki pocisk czystej mocy.'},
+ tarcza_mocy:{name:'Osłona mocy',cmd:'oslona',type:'buff',buf:{def:7,t:4},mp:10,cd:8,lvl:2,msg:'Wokół ciebie migocze przezroczysta kopuła.',desc:'Podnosi obronę.'},
+ blyskawica:{name:'Błyskawica',cmd:'blyskawica',type:'dmg',power:2,stun:1,mp:14,cd:5,lvl:3,msg:'Grzmot! Błyskawica trafia prosto w cel!',desc:'Duże obrażenia i oszołomienie.'},
+ wiezienie:{name:'Więzienie mocy',cmd:'wiezienie',type:'dmg',power:.5,stun:4,mp:20,cd:14,lvl:5,msg:'Wróg zastyga w świetlistej klatce.',desc:'Unieruchamia wroga na 4 rundy.'},
+ celny_cios:{name:'Celny cios',cmd:'celny',type:'dmg',power:1.6,mp:5,cd:3,lvl:1,msg:'Wypatrujesz luki w obronie…',desc:'Precyzyjne uderzenie.'},
+ unik:{name:'Zwinny unik',cmd:'unik',type:'buff',buf:{dodge:.4,t:3},mp:8,cd:8,lvl:2,msg:'Tańczysz między ciosami.',desc:'Ogromna premia do uniku.'},
+ pulapka:{name:'Pułapka',cmd:'pulapka',type:'dmg',power:1.2,stun:2,mp:10,cd:7,lvl:3,msg:'Linka napina się pod nogami wroga!',desc:'Obrażenia i oszołomienie.'},
+ instynkt:{name:'Instynkt łowcy',cmd:'instynkt',type:'buff',buf:{crit:.4,atk:5,t:5},mp:12,cd:12,lvl:5,msg:'Czas zwalnia. Widzisz każdy słaby punkt.',desc:'Duża premia do ataku i trafień krytycznych.'}
+},
+items:{
+ kij:{name:'dębowy kij',slot:'bron',atk:3,price:4,desc:'Prosty, solidny kij.'},
+ noz:{name:'nóż myśliwski',aliases:['noz'],slot:'bron',atk:5,price:25,desc:'Ostry, wyważony nóż.'},
+ rozdzka:{name:'różdżka z jesionu',aliases:['rozdzka'],slot:'bron',atk:4,mpmax:10,price:60,desc:'Ciepła w dotyku. Skupia moc.'},
+ miecz:{name:'krótki miecz',slot:'bron',atk:9,price:110,desc:'Stara, dobra stal.'},
+ wlocznia:{name:'włócznia centaurów',slot:'bron',atk:13,price:220,desc:'Długa i lekka, z grotem z błękitnego kamienia.'},
+ sztylet_cienia:{name:'sztylet cienia',slot:'bron',atk:12,price:180,desc:'Ostrze jak zastygły dym.'},
+ smocza_klinga:{name:'smocza klinga',slot:'bron',atk:18,price:420,desc:'Wykuta z zęba smoka.'},
+ kurtka:{name:'skórzana kurtka',slot:'zbroja',def:2,price:20,desc:'Chroni przed zadrapaniami… i trochę przed pazurami.'},
+ plaszcz:{name:'płaszcz tropiciela',slot:'zbroja',def:4,price:70,desc:'Ciemnozielony, z kapturem.'},
+ kolczuga:{name:'kolczuga',slot:'zbroja',def:6,price:160,desc:'Ciężka, ale pewna.'},
+ smoczy_pancerz:{name:'pancerz ze smoczej łuski',slot:'zbroja',def:10,price:460,desc:'Lśni jak brąz w słońcu.'},
+ amulet_klow:{name:'amulet z kłów',slot:'amulet',atk:2,hp:10,price:60,desc:'Wyrób Tanu. Dodaje animuszu.'},
+ wisior_krolowej:{name:'wisior Królowej Wróżek',slot:'amulet',atk:4,def:3,hp:20,mpmax:15,quest:true,desc:'Kropla światła zamknięta w srebrze.'},
+ amulet_muriel:{name:'amulet z węzłów',slot:'amulet',atk:5,def:-2,price:90,desc:'Splot czarnych sznurków. Daje siłę, ale coś bierze w zamian.'},
+ pierscien_kregu:{name:'pierścień kręgu',slot:'amulet',def:2,mpmax:20,price:120,desc:'Kamienny, chłodny, lekko brzęczy w nocy.'},
+ eliksir_zdrowia:{name:'eliksir zdrowia',type:'eliksir',heal:40,price:15,desc:'Czerwony płyn o smaku malin.'},
+ wielki_eliksir:{name:'wielki eliksir zdrowia',type:'eliksir',heal:110,price:45,desc:'Gęsty, purpurowy.'},
+ eliksir_many:{name:'eliksir many',type:'eliksir',mana:35,price:20,desc:'Błękitny, lekko musujący.'},
+ eliksir_odwagi:{name:'eliksir odwagi',type:'eliksir',price:60,desc:'Złocisty. Chroni przed smoczym strachem przez 2 godziny.',use:{do:[{flag:'odwaga'},{magic:'Ciepło rozlewa się w piersi. Smoczy strach cię nie złamie (2 h).'},{timer:{min:120,do:[{unflag:'odwaga'},{sys:'Eliksir odwagi przestaje działać.'}]}}]}},
+ mleko:{name:'mleko Wioli',aliases:['mleko'],type:'napoj',sight:1440,heal:5,price:3,desc:'Mleko magicznej krowy. Pozwala ujrzeć prawdziwą postać magicznych istot przez dobę.'},
+ placek:{name:'placek z jagodami',type:'jedzenie',heal:30,price:8,desc:'Jeszcze ciepły.'},
+ czekolada:{name:'tabliczka czekolady',aliases:['czekolada'],type:'jedzenie',heal:10,price:10,desc:'Słodka. Podobno pewien posąg na wzgórzu też ją lubi…'},
+ ziele:{name:'leśne ziele',aliases:['ziola','ziolo'],type:'skladnik',price:3,desc:'Gorzkie liście o leczniczym zapachu.'},
+ grzyb:{name:'świecący grzyb',type:'skladnik',price:5,desc:'Jarzy się słabo w ciemności.'},
+ rosa:{name:'rosa wróżek',type:'skladnik',price:12,desc:'Kropla, która nie chce wyschnąć.'},
+ kora:{name:'bagienna kora',type:'skladnik',price:6,desc:'Czarna, pachnie mokradłem.'},
+ koszyk:{name:'koszyk z zakupami',aliases:['koszyk','zakupy'],quest:true,desc:'Mąka, jajka, cukier i paczka baterii z miasta.'},
+ wiadro:{name:'blaszane wiadro',aliases:['wiadro'],quest:true,desc:'Bardzo duże wiadro. Na bardzo dużą krowę.'},
+ sloj_z_wrozka:{name:'słój z wróżką',aliases:['sloj','wrozka'],quest:true,desc:'W środku trzepocze maleńka, przerażona wróżka.',consumeUse:true,
+   use:{if:{zone:['ogrod','las']},do:[{magic:'Odkręcasz wieczko. Wróżka wylatuje, okrąża twoją głowę trzy razy i zostawia na twoim policzku iskrę ciepła.'},{flag:'czyste_serce'},{rep:{wrozki:12}},{qstage:['wrozka',2]}],else:{sys:'Wróżka uderza w szkło. Wypuść ją pod gołym niebem — w ogrodzie albo w lesie.'}}},
+ baterie:{name:'paczka baterii',aliases:['baterie'],quest:true,desc:'Cztery paluszki. Dla satyrów cenniejsze niż złoto.'},
+ dziennik_pattona:{name:'dziennik Pattona',aliases:['dziennik'],quest:true,note:'patton_dziennik',read:{flag:'wie_o_gwozdziu'},desc:'Skórzana okładka, pismo pochyłe i pewne.',
+   text:'**Z dziennika Pattona Burgessa:**\n„…upiór ze starego dworu nie zna bólu. Żadna stal go nie zrani, bo jego moc tkwi w żelaznym gwoździu wbitym w kark. Kto go wyrwie, ten go pokona.\nŻelazne drzwi w piwnicy strzegą Sali Grozy. Cztery znaki zostawiłem tam, gdzie czas mierzy słońce, gdzie śpią zwierzęta, gdzie się odpoczywa nad wodą i gdzie cumuje łódź.\nKrólowa Wróżek przyjmuje tylko dary czyste — srebro, które dzwoni bez skazy.”'},
+ tabliczka_run:{name:'tabliczka run',aliases:['tabliczka'],quest:true,note:'tabliczka',desc:'Kamyk z wyrytym alfabetem wróżek.',text:'Na tabliczce wyryto:\n☾ = B   ✿ = L   ✶ = A   ❀ = S\n☼ = K   ♢ = R   ✦ = O   ❁ = E'},
+ dzwoneczek:{name:'srebrny dzwoneczek',aliases:['dzwoneczek','dzwonek'],quest:true,desc:'Dźwięczy czysto, choć nikt go nie porusza.'},
+ list_vanessy:{name:'list w obcym piśmie',aliases:['list'],quest:true,note:'list_v',desc:'Litery biegną od prawej do lewej, jakby odbite w lustrze.',
+   text:'Na kartce, drobnym pismem:\n'+'Spotkanie o północy przy Zapomnianej Kaplicy. Gwiazda Wieczorna wschodzi. — V.'.split('').reverse().join('')},
+ lusterko:{name:'kieszonkowe lusterko',aliases:['lusterko','lustro'],desc:'Małe, okrągłe, w mosiężnej oprawce.',consume:false,
+   use:{if:{has:'list_vanessy'},do:[{say:'Przykładasz lusterko do listu. Litery odwracają się i układają w zdanie:'},{say:'„Spotkanie o północy przy Zapomnianej Kaplicy. Gwiazda Wieczorna wschodzi. — V.”'},{flag:'list_odczytany'},{note:'list_v2'}],else:{sys:'Widzisz w lusterku własną, zmęczoną twarz.'}}},
+ wytrych:{name:'wytrych',quest:true,desc:'Narzędzie odkrywcy. Otwiera proste zamki (spróbuj: „otwórz …”).'},
+ lina:{name:'lina z hakiem',aliases:['lina'],quest:true,desc:'Mocna i lekka.'},
+ ksiega_agada:{name:'notatki Agada',aliases:['notatki','ksiega'],quest:true,note:'morse',desc:'Kartka wyrwana z grubej księgi.',text:'Rytmy smoczej straży (dawny kod bębnów):\nA ·–  B –···  D –··  E ·  I ··  K –·–  L ·–··  M ––  N –·\nO –––  R ·–·  S ···  T –  W ·––  Z ––··'},
+ piasek:{name:'Piasek Świętości',aliases:['piasek'],quest:true,desc:'Garść złotego piasku, który leczy każdą ranę. Jeden z wielkich artefaktów.',heal:60,consume:false,use:{do:{restore:1,magic:'Piasek rozgrzewa się w dłoni. Wszystkie rany się zasklepiają.'}}},
+ okulus:{name:'Okulus',quest:true,desc:'Kryształowa kula, przez którą można zobaczyć wszystko. Jeden z wielkich artefaktów.'},
+ translokator:{name:'Translokator',quest:true,desc:'Mosiężny przedmiot z obracanymi pierścieniami. Jeden z wielkich artefaktów.',consume:false,use:{do:{tp:'gabinet',magic:'Pierścienie obracają się — świat skręca się w spiralę i nagle stoisz w gabinecie Stana.'}}}
+},
+mobs:{
+ kukla:{name:'kukła treningowa',hp:30,atk:0,def:0,xp:15,harmless:true,respawn:20,verb:'kiwa się',desc:'Wypchany słomą worek w starym kapeluszu Dale’a.'},
+ diablik:{name:'diablik',hp:36,atk:6,def:1,xp:30,dark:true,aggro:true,respawn:-1,verb:'drapie i gryzie',desc:'Była wróżka, która zbyt długo siedziała w niewoli. Teraz to złośliwy, skrzydlaty chochlik.'},
+ goblin:{name:'goblin',hp:42,atk:7,def:2,xp:30,gold:8,dark:true,aggro:true,verb:'dźga zardzewiałym nożem',loot:[{id:'ziele',p:.3}],desc:'Zielonkawy, chudy, z zębami jak igły.'},
+ bledny_ognik:{name:'błędny ognik',hp:28,atk:7,def:0,xp:24,dark:true,aggro:true,verb:'parzy zimnym płomieniem',loot:[{id:'rosa',p:.35}],desc:'Kula bladego światła, która wabi w bagno.'},
+ wilk_cienia:{name:'cienisty wilk',hp:58,atk:10,def:3,xp:42,dark:true,aggro:true,verb:'kąsa',loot:[{id:'kora',p:.3}],desc:'Wilk utkany z mroku, z oczami jak żarzące się węgle.'},
+ topielec:{name:'topielec',hp:64,atk:10,def:3,xp:46,gold:10,undead:true,aggro:true,verb:'chwyta oślizgłymi palcami',loot:[{id:'kora',p:.4}],desc:'Coś, co kiedyś było człowiekiem, a teraz należy do bagna.'},
+ goblin_wodz:{name:'wódz goblinów',hp:140,atk:14,def:5,xp:150,gold:40,dark:true,aggro:true,boss:true,respawn:-1,verb:'tnie zakrzywionym tasakiem',loot:[{id:'miecz'}],desc:'Gruby goblin w koronie z kapsli.'},
+ troll_mostowy:{name:'troll mostowy',hp:130,atk:15,def:6,xp:120,gold:30,aggro:true,boss:true,respawn:-1,verb:'wali pięścią jak kamieniem',onKill:{flag:'most_ok'},desc:'Szary, porośnięty mchem, z nosem jak ziemniak.'},
+ cien_sali:{name:'Cień z Sali Grozy',hp:95,atk:13,def:4,xp:100,dark:true,aggro:true,boss:true,respawn:-1,verb:'przenika cię lodowatym chłodem',loot:[{id:'dzwoneczek'}],desc:'Postać z czerni, która trzyma w szponach coś srebrnego.',insight:{talents:['zaklinacz','wrozkowa'],t:'Cień jest przywiązany do srebrnego dzwoneczka — więzień, który zapomniał, kim był.'}},
+ upior:{name:'upiór',hp:160,atk:16,def:8,xp:260,undead:true,aggro:true,boss:true,respawn:-1,verb:'chwyta cię zimnymi dłońmi',loot:[{id:'sztylet_cienia'}],immune:{unless:{flag:'upior_slaby'},msg:'Twój cios przechodzi przez upiora jak przez dym. Zwykła broń go nie zrani!'},desc:'Szara, wychudła postać w resztkach stroju sprzed wieku.',
+   insight:{talents:['zaklinacz','odkrywca','czarodziej'],t:'W karku upiora tkwi stary, żelazny gwóźdź — to on trzyma tę istotę przy życiu! (spróbuj: „wyrwij gwóźdź”)',do:{flag:'wie_o_gwozdziu'},anyone:'Może trzeba poszukać wiedzy w starych zapiskach…'}},
+ olloch:{name:'Olloch Żarłok',hp:320,atk:22,def:10,xp:420,gold:90,aggro:true,boss:true,respawn:-1,verb:'próbuje cię połknąć',loot:[{id:'amulet_klow'},{id:'wielki_eliksir'}],desc:'Kamienna ropucha wielkości stodoły. Rośnie z każdym kęsem.'},
+ bahumat:{name:'Bahumat',hp:420,atk:24,def:10,xp:650,dark:true,aggro:true,boss:true,respawn:-1,verb:'smaga płonącym ogonem',immune:{unless:{flag:'dar_krolowej'},msg:'Demon śmieje się. Twoje ciosy nie zostawiają śladu — bez daru Królowej Wróżek nie masz szans!'},desc:'Demon o rogach jak konary, uwięziony tu przed wiekami.'},
+ bahumat_silny:{name:'Bahumat (wzmocniony przez Muriel)',hp:520,atk:28,def:11,xp:720,dark:true,aggro:true,boss:true,respawn:-1,verb:'smaga płonącym ogonem',immune:{unless:{flag:'dar_krolowej'},msg:'Węzły Muriel wzmacniają demona. Bez daru Królowej Wróżek twoje ciosy są bezsilne!'},desc:'Demon, któremu pomogły rozwiązane węzły wiedźmy.'},
+ zombie:{name:'chodzący trup',hp:75,atk:12,def:4,xp:65,undead:true,aggro:true,verb:'drapie połamanymi paznokciami',desc:'Wysuszony przez pustynne słońce.'},
+ mumia:{name:'mumia',hp:90,atk:14,def:6,xp:80,undead:true,aggro:true,verb:'dusi bandażami',loot:[{id:'wielki_eliksir',p:.2}],desc:'Owinięta w płótno, pachnie żywicą.'},
+ straznik_mesy:{name:'strażnik krypty Mesy',hp:260,atk:20,def:9,xp:320,undead:true,aggro:true,boss:true,respawn:-1,verb:'uderza kamienną maczugą',loot:[{id:'piasek'}],desc:'Olbrzymia mumia w koronie z piór.'},
+ miraz:{name:'miraż',hp:70,atk:14,def:3,xp:70,dark:true,aggro:true,verb:'tnie rozedrganym powietrzem',desc:'Postać, która znika, gdy patrzysz prosto na nią.'},
+ straznik_okulusa:{name:'Strażnik Okulusa',hp:280,atk:22,def:9,xp:340,dark:true,aggro:true,boss:true,respawn:-1,verb:'razi oślepiającym błyskiem',loot:[{id:'okulus'}],desc:'Wielkie oko z piasku i światła.'},
+ ognisty_ogar:{name:'ognisty ogar',hp:110,atk:18,def:6,xp:120,aggro:true,verb:'zieje żarem',loot:[{id:'eliksir_zdrowia',p:.4}],desc:'Pies z lawy i obsydianu.'},
+ kolos:{name:'obsydianowy kolos',hp:340,atk:25,def:12,xp:420,aggro:true,boss:true,respawn:-1,verb:'miażdży szklistą pięścią',loot:[{id:'translokator'}],desc:'Czarny, lśniący posąg, który się porusza.'},
+ wywerna:{name:'wywerna',hp:170,atk:22,def:8,xp:190,gold:40,dragon:true,aggro:true,verb:'kąsa jadowitym ogonem',loot:[{id:'eliksir_zdrowia',p:.5}],desc:'Mniejsza krewna smoków, równie wredna.'},
+ troll_gorski:{name:'troll górski',hp:190,atk:21,def:10,xp:180,gold:30,aggro:true,verb:'ciska głazem',desc:'Wielki jak szopa, z maczugą z całego pnia.'}
+},
+regions:{
+ basniobor:{name:'Baśniobór',respawn:'sypialnia',nightPool:['goblin','bledny_ognik','wilk_cienia']},
+ mesa:{name:'Zaginiona Mesa',respawn:'mesa_brama',nightPool:['zombie','mumia']},
+ fatamorgana:{name:'Żywa Fatamorgana',respawn:'fm_oaza',nightPool:['miraz']},
+ obsydian:{name:'Obsydianowe Pustkowie',respawn:'ob_obozowisko',nightPool:['ognisty_ogar']},
+ wyrmroost:{name:'Wyrmroost',respawn:'wr_twierdza',nightPool:['wywerna','troll_gorski']},
+ zzyzx:{name:'Zzyzx',respawn:'zz_brzeg',nightPool:[]}
+},
+recipes:{
+ r_zdrowie:{gives:'eliksir_zdrowia',needs:{ziele:2},if:{flag:'przepisy_tanu'}},
+ r_many:{gives:'eliksir_many',needs:{grzyb:1,rosa:1},if:{flag:'przepisy_tanu'}},
+ r_wielki:{gives:'wielki_eliksir',needs:{ziele:2,grzyb:1,kora:1},if:{flag:'przepisy_tanu'}},
+ r_odwaga:{gives:'eliksir_odwagi',needs:{kora:2,rosa:1},if:{flag:'przepis_odwagi'}}
+},
+travel:{
+ basniobor:{name:'Baśniobór',room:'gabinet',hours:6,desc:'dom Sorensonów'},
+ mesa:{name:'Zaginiona Mesa',room:'mesa_brama',if:{flag:'rycerz'},hours:8,desc:'kaniony Arizony; zalecany poz. 6+'},
+ fatamorgana:{name:'Żywa Fatamorgana',room:'fm_oaza',if:{flag:'rycerz'},hours:8,desc:'oaza, która nie stoi w miejscu; poz. 7+'},
+ obsydian:{name:'Obsydianowe Pustkowie',room:'ob_obozowisko',if:{flag:'rycerz'},hours:12,desc:'czarne pustkowie w Australii; poz. 8+'},
+ wyrmroost:{name:'Wyrmroost',room:'wr_twierdza',if:{flag:'rycerz'},hours:10,desc:'azyl smoków w górach Montany; poz. 9+'},
+ zzyzx:{name:'Zzyzx',room:'zz_brzeg',if:[{flag:'rycerz'},{questDone:'celebrant'}],hours:12,desc:'więzienie demonów; koniec znanej mapy'}
+},
+notes:{
+ patton1:{title:'Notatka Pattona',text:'NRG ZLHND VNUCBQL WR VRZD\n— P.B.\nNa odwrocie: „Zegar zna przesunięcie”.'},
+ zegar:{title:'Zegar w holu',text:'Wskazówki zatrzymane na godzinie 3:00. Na mosiężnej tarczy ktoś wydrapał słowo: CEZAR.'},
+ patton_dziennik:{title:'Dziennik Pattona',text:'Upiora pokona tylko wyrwanie gwoździa z jego karku. Cztery znaki Sali Grozy: tam, gdzie czas mierzy słońce; gdzie śpią zwierzęta; gdzie odpoczywa się nad wodą; gdzie cumuje łódź. Królowa przyjmuje srebro, które dzwoni bez skazy.'},
+ drzwi:{title:'Żelazne drzwi w piwnicy',text:'Nad zamkiem cztery symbole w rzędzie: ◆ ● ▲ ■\nPod nimi cztery tarcze z cyframi 0–9.'},
+ znak_romb:{title:'Znak na zegarze słonecznym',text:'◆ = 7'},
+ znak_kolo:{title:'Znak na belce w stodole',text:'● = 2'},
+ znak_trojkat:{title:'Znak na ławce w altanie',text:'▲ = 9'},
+ znak_kwadrat:{title:'Znak na pomoście przystani',text:'■ = 4'},
+ skrzynka:{title:'Skrzynka narzędziowa Dale’a',text:'Na wieczku kartka: „Kod: ile okien w holu, ile schodków na ganku, ile kur w kurniku. — D.”'},
+ okna:{title:'Okna w holu',text:'W holu jest 5 okien.'},
+ schodki:{title:'Schodki ganku',text:'Na ganek prowadzą 3 schodki.'},
+ kury:{title:'Kury w kurniku',text:'W kurniku jest 7 kur.'},
+ runy:{title:'Runy na ołtarzyku',text:'☾ ✿ ✶ ❀ ☼\nPod spodem miejsce na odpowiedź: „Powiedz słowo, które jest moim darem.”'},
+ tabliczka:{title:'Tabliczka run wróżek',text:'☾=B ✿=L ✶=A ❀=S ☼=K ♢=R ✦=O ❁=E'},
+ zagadka:{title:'Zagadka trolla',text:'„Ma zęby, a nie gryzie. Chodzi po głowie, a nie ma nóg. Co to jest?”'},
+ krag:{title:'Kamienny krąg',text:'Siedem kamieni, ponumerowanych od 1 do 7 zgodnie ze wskazówkami zegara. Na płycie środkowej: „Nazwij tych, którzy świecą”. Nocą, z magicznym wzrokiem, niektóre kamienie świecą: 2, 5 i 7.'},
+ list_v:{title:'List w obcym piśmie',text:'Odwrócone litery, jakby pisane w lustrze. Może przyda się lusterko?'},
+ list_v2:{title:'List Vanessy (odczytany)',text:'„Spotkanie o północy przy Zapomnianej Kaplicy. Gwiazda Wieczorna wschodzi. — V.”'},
+ piktogramy:{title:'Malowidło przy bramie Mesy',text:'„Gdy słońce zgasło, z piasku wypełzł wąż. Ptak zobaczył go z wysoka i porwał. A nad ptakiem wzeszedł księżyc.”'},
+ mapa_fm:{title:'Piaskowa mapa oazy',text:'„Do wieży prowadzi dom, który ucieka. W jego drzwiach ustaw kompas: dwa razy wschód, raz północ, raz zachód.”'},
+ zagadka_ob:{title:'Napis w skarbcu',text:'„Cztery dźwignie, cztery liczby: nogi pająka, nogi centaura, oczy cyklopa, skrzydła gryfa.”'},
+ morse:{title:'Notatki Agada — kod bębnów',text:'A ·–  B –···  D –··  E ·  I ··  K –·–  L ·–··  M ––  N –·\nO –––  R ·–·  S ···  T –  W ·––  Z ––··'},
+ bebny:{title:'Rytm bębnów strażnicy',text:'···  /  ·––  /  ··  /  –'}
+}
+});
+
+</script>
+<script>
+/* ===== PACZKA: BAŚNIOBÓR (Fablehaven) ===== */
+(()=>{
+const A=String.raw;
+const art={};
+const plateReset=[{unflag:['x']}];
+const R={
+ droga:{name:'Leśna droga',zone:'ogrod',desc:'Wąska, piaszczysta droga wcina się w stary las. Na pniach wiszą tabliczki „Teren prywatny”. Na północy majaczy brama z kutego żelaza.',exits:{n:'brama'}},
+ brama:{name:'Brama posiadłości',zone:'ogrod',desc:'Wysoka brama z kutego żelaza, oplecionego bluszczem. Za nią żwirowy podjazd prowadzi ku staremu domowi.',items:['koszyk'],npcs:[{id:'dale',if:{noflag:'pozn_dale'}}],exits:{s:'droga',n:'podjazd'},
+   features:{tabliczka:{desc:'„TEREN PRYWATNY. WSTĘP WZBRONIONY.” Patrzysz na nią i nagle masz ochotę zawrócić. To pewnie zaklęcie odstraszające zwykłych ludzi.'}}},
+ podjazd:{name:'Podjazd przed domem',zone:'ogrod',desc:'Żwirowy podjazd prowadzi pod wielki, stary dom z wieżyczkami. Na wschodzie kwitnie ogród, na zachodzie widać podwórze z zabudowaniami.',
+   magic:'Nad rabatami migocą dziesiątki maleńkich, skrzydlatych postaci.',mundane:'Nad kwiatami krążą motyle i kolibry.',exits:{s:'brama',n:'ganek',e:'ogrod',w:'podworze'}},
+ ganek:{name:'Ganek',zone:'dom',desc:'Szeroki ganek z bujanym fotelem. Drewniane schodki skrzypią pod stopami.',exits:{s:'podjazd',n:'hol'},
+   features:{schodki:{desc:'Liczysz: trzy skrzypiące schodki.',note:'schodki'},fotel:{desc:'Bujany fotel kołysze się sam. To tylko wiatr. Prawda?',hidden:true}}},
+ hol:{name:'Hol',zone:'dom',desc:'Przestronny hol z dębową podłogą. Światło wpada przez wysokie okna. W kącie stoi zegar szafkowy, który nie tyka. Schody prowadzą na piętro, a wąskie drzwi — do piwnicy.',
+   npcs:[{id:'coulter',if:{questDone:'bahumat'}}],exits:{s:'ganek',e:'kuchnia',w:'gabinet',u:'korytarz',d:'piwnica'},
+   locks:{d:{if:{flag:'klucz_piwnicy'},msg:'Drzwi do piwnicy są zamknięte na klucz. Stan powiedział, że to nie miejsce dla nowicjuszy.'}},
+   features:{zegar:{desc:'Stary zegar szafkowy. Wskazówki zatrzymały się na trzeciej. Na mosiężnej tarczy ktoś wydrapał słowo: CEZAR.',note:'zegar',talent:{odkrywca:'Szyfr Cezara! Każdą literę przesuwa się w alfabecie o stałą liczbę miejsc… a trzecia godzina podpowiada: o ile?',czarodziej:'Cezar szyfrował listy, przesuwając litery alfabetu. Trzecia godzina — przesunięcie o trzy?'}},
+     okna:{desc:'Liczysz: pięć wysokich okien z ołowianymi szybkami.',note:'okna'}},
+   actions:[{v:['otworz','uchyl'],o:['drzwi','okno','okna'],if:{flag:'noc_swietojanska'},do:[{bad:'Otwierasz — i do środka wdziera się coś z ciemności!'},{flag:'noc_otwarte'},{fight:'goblin'}],else:{sys:'Za dnia drzwi i tak stoją otworem.'}}]},
+ kuchnia:{name:'Kuchnia',zone:'dom',kociol:true,desc:'Ciepła kuchnia pachnąca drożdżowym ciastem. Na blacie stoi dzban mleka i placek, a na kuchni — wielki miedziany kociołek. Można tu „zbierać” jedzenie i warzyć eliksiry.',
+   npcs:['lena',{id:'tanu',if:{questDone:'samouczek'}},{id:'ruth',if:{flag:'ruth_wrocila'}}],gather:[{item:'mleko',p:1},{item:'placek',p:.6}],exits:{w:'hol'}},
+ gabinet:{name:'Gabinet Stana',zone:'dom',travel:true,desc:'Półki uginają się od ksiąg, a nad biurkiem wisi pożółkła mapa świata z czerwonymi znaczkami — mapa azylów. Na biurku leży sterta papierów przyciśnięta kamieniem.',
+   npcs:['stan'],exits:{e:'hol'},
+   features:{notatka:{aliases:['papiery','kartka','biurko'],desc:'Pod kamieniem leży kartka pokryta dziwnymi literami: NRG ZLHND VNUCBQL WR VRZD. Podpis: P.B. Na odwrocie: „Zegar zna przesunięcie”.',note:'patton1',do:{flag:'notatka_pattona'},talent:{odkrywca:'Litery wyglądają na przesunięte w alfabecie — klasyczny szyfr podstawieniowy.'}},
+     mapa:{desc:'Mapa azylów: Baśniobór, Zaginiona Mesa, Żywa Fatamorgana, Obsydianowe Pustkowie, Wyrmroost… i czarna wyspa podpisana „Zzyzx”. W podróż wyruszają tylko zaufani Rycerze Świtu („podróż”).'},
+     ksiegi:{aliases:['polki','ksiazki'],desc:'„Bestiariusz”, „O traktatach”, „Mleko a postrzeganie”… Za jednym z tomów coś brzęczy. Wyciągasz zakurzoną fiolkę.',once:true,do:{give:'eliksir_many'},hidden:true}}},
+ korytarz:{name:'Korytarz na piętrze',zone:'dom',desc:'Długi korytarz z portretami przodków. Wąska drabinka prowadzi na strych. Na wschodzie jest twój pokój, na zachodzie pokój gościnny.',
+   mobs:[{id:'diablik',if:{flag:'diablik_w_domu'}}],exits:{d:'hol',u:'strych',e:'sypialnia',w:'pokoj_goscinny'},
+   locks:{w:{if:{questDone:'noc'},msg:'Pokój gościnny jest zamknięty. Podobno niedługo ktoś ma tu zamieszkać.'}},
+   features:{portrety:{desc:'Jeden z portretów przedstawia mężczyznę z wąsikiem i łobuzerskim błyskiem w oku. Podpis: Patton Burgess.'}}},
+ sypialnia:{name:'Twój pokój',zone:'dom',rest:true,desc:'Mały pokój pod skosem: łóżko z patchworkową kołdrą, komoda i okno na ogród. Tu jesteś bezpieczn«y|a» — „odpocznij”, a nocą prześpisz się do rana.',items:['lusterko'],exits:{w:'korytarz'}},
+ strych:{name:'Strych — pokój zabaw',zone:'dom',desc:'Przestronny strych zamieniony w pokój zabaw. Pod oknem stoi teleskop, a w kącie stara skrzynia z mosiężnym zamkiem na cztery litery.',npcs:['kendra'],exits:{d:'korytarz'},
+   features:{skrzynia:{aliases:['zamek'],desc:'Ciężka dębowa skrzynia. Zamek ma cztery pokrętła z literami od A do Z.'},
+     teleskop:{desc:'Przez teleskop widać las aż po wzgórze z kamiennym kręgiem.',night:'Nocą nad bagnem migoczą blade światełka, a na wzgórzu z kręgiem coś jarzy się błękitem.'}},
+   codes:[{id:'skrzynia',label:'Zamek skrzyni',prompt:'cztery litery — „wpisz <słowo>”',answer:['sowa'],ok:'Pokrętła klikają jedno po drugim. Wieko skrzyni odskakuje!',do:[{flag:'skrzynia_otwarta'},{give:'dziennik_pattona'},{gold:30}],fail:'Pokrętła nie chcą ustąpić. To nie to słowo.'}]},
+ pokoj_goscinny:{name:'Pokój gościnny',zone:'dom',desc:'Elegancki pokój z ciężkimi zasłonami. Pachnie drogimi perfumami. Na łóżku leży otwarta walizka, a pod oknem stoją klatki z dziwnymi, sennymi stworzonkami.',
+   npcs:[{id:'vanessa',if:{noflag:'vanessa_zdemaskowana'}}],exits:{e:'korytarz'},
+   features:{walizka:{desc:'Wśród jedwabnych chust coś szeleści — złożona kartka.',once:true,do:[{qstart:'vanessa'},{give:'list_vanessy'}]},klatki:{desc:'Stworzonka w klatkach śpią. Na jednej etykieta: „narkobliks”. Nie brzmi to dobrze.',hidden:true}}},
+ piwnica:{name:'Piwnica',zone:'dom',desc:'Chłodna piwnica pełna beczek i słoików z przetworami. W głębi — masywne żelazne drzwi z czterema symbolami nad zamkiem.',exits:{u:'hol',n:'sala_grozy'},
+   locks:{n:{if:{flag:'sala_otwarta'},msg:'Żelazne drzwi ani drgną. Nad zamkiem widnieją cztery symbole.'}},
+   features:{drzwi:{desc:'Nad zamkiem wykuto cztery symbole: ◆ ● ▲ ■. Pod nimi cztery tarcze z cyframi od 0 do 9.',note:'drzwi',do:{flag:'drzwi_obejrzane'},talent:{odkrywca:'Ten zamek jest zbyt skomplikowany na wytrych. Potrzebny kod.'}},
+     beczki:{desc:'Kiszone ogórki, cydr i coś, co mruga. Za beczką znajdujesz zapomniany eliksir.',once:true,do:{give:'eliksir_zdrowia'},hidden:true}},
+   codes:[{id:'sala',label:'Tarcze żelaznych drzwi',prompt:'cztery cyfry',answer:['7294'],ok:'Tarcze obracają się z chrzęstem. Coś ciężkiego przesuwa się za drzwiami — przejście na północ stoi otworem.',do:{flag:'sala_otwarta'},fail:'Tarcze wracają na zero z głuchym szczękiem.'}]},
+ sala_grozy:{name:'Sala Grozy',zone:'lochy',desc:'Długi korytarz z celami po obu stronach. Za kratami poruszają się kształty, których lepiej nie oglądać. Powietrze jest lodowate.',mobs:['cien_sali'],exits:{s:'piwnica'},
+   features:{cele:{desc:'W jednej z cel coś nuci kołysankę dziecięcym głosem. Odchodzisz szybko.'}}},
+ ogrod:{name:'Ogród',zone:'ogrod',desc:'Ogród pełen róż, lilii i kwiatów, których nazw nie znasz. Pośrodku stoi kamienny zegar słoneczny. Na wschodzie widać altanę nad stawem, na północy ścianę lasu.',
+   magic:'Wśród kwiatów fruwają wróżki — maleńkie, lśniące, z motylimi skrzydłami. Plotkują i chichoczą.',mundane:'Wśród kwiatów fruwają kolorowe motyle i… czy to kolibry?',
+   npcs:['seth','wrozki'],gather:[{item:'ziele',p:.5},{item:'rosa',p:.4,if:{sight:true}}],exits:{w:'podjazd',e:'altana',n:'skraj_lasu'},
+   features:{'zegar słoneczny':{aliases:['zegar'],desc:'Kamienny zegar słoneczny. Na krawędzi, prawie zatartej, ktoś wyrył: ◆ = 7.',note:'znak_romb',hidden:true}},
+   onEnter:[{if:[{rep:{wrozki:25}},{sight:true}],do:[{magic:'Wróżki otaczają cię roziskrzonym kręgiem i gasną drobne zadrapania.'},{restore:1}]}]},
+ altana:{name:'Altana',zone:'ogrod',desc:'Biała, ażurowa altana nad brzegiem stawu. Pod daszkiem stoi drewniana ławka, wygodna do odpoczynku.',rest:true,exits:{w:'ogrod',e:'staw'},
+   features:{'ławka':{aliases:['lawka','oparcie'],desc:'Na oparciu ławki ktoś wyciął scyzorykiem: ▲ = 9.',note:'znak_trojkat',hidden:true}}},
+ staw:{name:'Brzeg stawu',zone:'ogrod',desc:'Spokojna, zielonkawa woda. Przy brzegu kołyszą się lilie wodne.',magic:'Tuż pod powierzchnią pływają piękne kobiety o włosach jak wodorosty — najady. Uśmiechają się i kiwają na ciebie.',npcs:['najady'],exits:{w:'altana',n:'przystan'}},
+ przystan:{name:'Przystań',zone:'ogrod',desc:'Drewniany pomost i szopa na łodzie. Przy pomoście kołysze się mała łódka. Daleko na środku stawu widać wysepkę z białą kapliczką.',
+   exits:{s:'staw',lodz:'wysepka'},exitNames:{lodz:'łódź'},
+   locks:{lodz:{if:{any:[{flag:'lena_krolowa'},{talent:'wrozkowa'}]},msg:'Lena ostrzegała: najady wciągają pod wodę każdego, kto wypływa bez ważnego powodu. Na razie zostajesz na brzegu.'}},
+   features:{pomost:{aliases:['pal','pale'],desc:'Do jednego z pali pomostu przybito mosiężną blaszkę: ■ = 4.',note:'znak_kwadrat',hidden:true}}},
+ wysepka:{name:'Wysepka z kapliczką',zone:'zakazane',desc:'Maleńka wysepka porośnięta białymi kwiatami. Pośrodku stoi kamienna kapliczka z ołtarzykiem pokrytym dziwnymi znakami.',
+   magic:'Powietrze drży od mocy. Czujesz czyjąś uważną obecność — Królowa Wróżek patrzy.',exits:{lodz:'przystan'},exitNames:{lodz:'łódź'},
+   onEnter:[{if:{not:{any:[{flag:'czyste_serce'},{talent:'wrozkowa'},{rep:{wrozki:20}}]}},do:[{bad:'Moc kapliczki pali cię jak ogień. To miejsce nie toleruje tych, którzy nic dla wróżek nie zrobili.'},{hp:-20}]}],
+   features:{'ołtarzyk':{aliases:['oltarzyk','runy','znaki','kapliczka'],desc:'Na ołtarzyku wyryto: ☾ ✿ ✶ ❀ ☼. Pod spodem: „Powiedz słowo, które jest moim darem”.',note:'runy',talent:{wrozkowa:'Czytasz bez trudu: B-L-A-S-K.',czarodziej:'Pismo wróżek! Odczytujesz z trudem: BLASK.'}}},
+   codes:[{id:'runy',label:'Ołtarzyk',prompt:'słowo daru — „powiedz <słowo>”',answer:['blask'],ok:'Znaki rozbłyskują jeden po drugim. W ołtarzyku otwiera się zagłębienie wielkości małego dzwonka.',do:{flag:'runy_ok'},fail:'Znaki gasną. Czujesz chłód dezaprobaty.',failDo:{hp:-5}}],
+   actions:[{v:['poloz','wloz','uzyj','zadzwon','ofiaruj','daj'],o:['dzwoneczek','dzwonek'],if:[{flag:'runy_ok'},{has:'dzwoneczek'}],once:true,
+     do:[{take:'dzwoneczek'},{magic:'Dzwoneczek dźwięczy czysto i znika w świetle. Głos jak szum tysiąca skrzydeł mówi: „Przyjmuję twój dar. Weź moje światło przeciw ciemności”.'},{flag:'dar_krolowej'},{give:'wisior_krolowej'},{rep:{wrozki:15}}],
+     else:{if:{noflag:'runy_ok'},do:{sys:'Ołtarzyk milczy. Najpierw odczytaj runy.'},else:{sys:'Potrzebujesz czystego daru — czegoś, co dzwoni bez skazy.'}},label:'Złóż dzwoneczek',cmd:'połóż dzwoneczek',showIf:[{flag:'runy_ok'},{has:'dzwoneczek'}]}]},
+ stodola:{name:'Stodoła',zone:'ogrod',desc:'Ogromna stodoła, a w niej krowa. Ale jaka! Wiola jest wysoka jak dom, a jej wymiona przypominają balony. Spokojnie przeżuwa siano. Grubą belkę nad wrotami pokrywają stare rysy.',exits:{s:'podworze'},
+   features:{wiola:{aliases:['krowa'],desc:'Wiola patrzy na ciebie wielkimi, łagodnymi oczami. Jej mleko pozwala ludziom ujrzeć magię.'},
+     belka:{desc:'Wśród rys na belce ktoś wyciął wyraźnie: ● = 2.',note:'znak_kolo',hidden:true}},
+   actions:[{v:['doj','wydoj','uzyj'],o:['wiola','krowa','wiadro','wymie'],if:[{has:'wiadro'},{noflag:'wiola_wydojona'}],time:10,
+     do:[{say:'Podstawiasz wiadro i ostrożnie doisz olbrzymią krowę. Wiola muczy z aprobatą — aż drżą ściany.'},{give:'mleko'},{give:'mleko'},{flag:'wiola_wydojona'},{timer:{min:480,do:{unflag:'wiola_wydojona'}}}],
+     else:{if:{flag:'wiola_wydojona'},do:{sys:'Wiola nie ma teraz mleka. Wróć za kilka godzin.'},else:{sys:'Gołymi rękami? Potrzebujesz wiadra. Wisi w szopie.'}},label:'Wydój Wiolę',cmd:'dój wiolę',showIf:{has:'wiadro'}}]},
+ szopa:{name:'Szopa narzędziowa',zone:'ogrod',desc:'Ciasna szopa pełna grabi, łopat i słoików ze śrubkami. Na haku wisi ogromne blaszane wiadro. Pod ławką stoi skrzynka narzędziowa z trzycyfrowym zamkiem.',items:['wiadro'],exits:{e:'podworze'},
+   features:{skrzynka:{aliases:['zamek','skrzynka narzedziowa'],desc:'Metalowa skrzynka z zamkiem na trzy cyfry. Na wieczku kartka: „Kod: ile okien w holu, ile schodków na ganku, ile kur w kurniku. — D.”',note:'skrzynka',talent:{odkrywca:'Ten zamek to drobnostka dla twojego wytrycha („otwórz skrzynkę”).'}}},
+   codes:[{id:'skrzynka',if:{noflag:'skrzynka_otwarta'},label:'Zamek skrzynki',prompt:'trzy cyfry',answer:['537'],ok:'Zamek odskakuje. W środku, obok kombinerek, leży paczka baterii.',do:[{give:'baterie'},{flag:'skrzynka_otwarta'}],fail:'Zamek ani drgnie.'}],
+   actions:[{v:['otworz','wlam','wytrych'],o:['skrzynka','skrzynke','zamek'],if:[{talent:'odkrywca'},{noflag:'skrzynka_otwarta'}],do:[{say:'Kilka ruchów wytrychem i zamek ustępuje.'},{give:'baterie'},{flag:'skrzynka_otwarta'},{xp:10}],else:{if:{flag:'skrzynka_otwarta'},do:{sys:'Skrzynka jest już otwarta.'},else:{sys:'Skrzynka jest zamknięta na szyfr („wpisz <kod>”).'}}}]},
+ podworze:{name:'Podwórze',zone:'ogrod',desc:'Ubite klepisko między stodołą, szopą i kurnikiem. Pośrodku stoi kukła ze słomy w starym kapeluszu — do ćwiczeń.',npcs:[{id:'dale',if:{flag:'pozn_dale'}}],mobs:['kukla'],exits:{e:'podjazd',n:'stodola',w:'szopa',s:'kurnik'}},
+ kurnik:{name:'Kurnik',zone:'ogrod',desc:'Gdakanie, pióra i zapach siana. Na grzędach siedzą kury.',npcs:[{id:'zlotowlosa',if:{noflag:'ruth_wrocila'}}],exits:{n:'podworze'},
+   features:{kury:{desc:'Liczysz: siedem kur. Jedna, złotawa, patrzy na ciebie zaskakująco przytomnie.',note:'kury'}}},
+ skraj_lasu:{name:'Skraj lasu',zone:'las',desc:'Tu kończy się ogród, a zaczyna las Baśnioboru. Przy ścieżce stoi tabliczka.',exits:{s:'ogrod',n:'sciezka'},
+   features:{tabliczka:{desc:'„Za dnia trzymaj się ścieżek. Nocą las należy do innych. Miejsca zakazane nie chronią nikogo.” — S.S.'}}},
+ sciezka:{name:'Leśna ścieżka',zone:'las',desc:'Ścieżka wije się między omszałymi pniami. Światło przesącza się przez liście jak przez zielone szkło. Pod paprociami rosną zioła i grzyby.',
+   descNight:'Ciemność gęstnieje między pniami. Coś trzaska w zaroślach — raz z lewej, raz z prawej.',gather:[{item:'ziele',p:.7},{item:'grzyb',p:.45}],exits:{s:'skraj_lasu',n:'rozstaje',e:'bagno'}},
+ rozstaje:{name:'Rozstaje',zone:'las',desc:'Ścieżki krzyżują się przy starym drogowskazie. Strzałki pokazują: zachód — „Polana”, wschód — „NIE!”, północ — „Most”, a w górę wije się ścieżka na wzgórze z kamiennym kręgiem.',exits:{s:'sciezka',w:'polana',e:'chata_muriel',n:'most',u:'krag'},
+   features:{drogowskaz:{desc:'Pod strzałką „NIE!” ktoś dopisał drobniej: „…chyba że chcesz poznać wiedźmę”.'}}},
+ polana:{name:'Polana satyrów',zone:'las',desc:'Słoneczna polana. W wydrążonym pniu stoi… telewizor? Kable znikają w mchu.',magic:'Na trawie wylegują się dwaj satyrowie: kozie nogi, rogi, chytre uśmiechy.',mundane:'Słyszysz chichot, ale nikogo nie widzisz. Dziwne.',npcs:['satyry'],exits:{e:'rozstaje'}},
+ chata_muriel:{name:'Chata oplecionej wiedźmy',zone:'zakazane',desc:'Chatka całkowicie zarośnięta pnączami, które splatają się w setki supłów i węzłów. Przez szparę w drzwiach widać starą kobietę.',npcs:[{id:'muriel',if:{not:{questDone:'bahumat'}}}],exits:{w:'rozstaje'},
+   onEnter:[{once:true,do:{bad:'Wkraczasz w miejsce zakazane. Traktat cię tu nie chroni.'}}]},
+ krag:{name:'Kamienny krąg',zone:'las',desc:'Na szczycie wzgórza siedem omszałych kamieni tworzy krąg. Pośrodku leży płaska płyta z napisem.',exits:{d:'rozstaje'},
+   features:{'płyta':{aliases:['plyta','napis'],desc:'Na płycie: „Nazwij tych, którzy świecą”. Kamienie ponumerowano od 1 do 7.'},kamienie:{desc:'Siedem kamieni z numerami od 1 do 7.',night:'Nocą kamienie wydają się cieplejsze. Czy któreś drżą?'}},
+   onEnter:[{once:true,do:{qstart:'krag'}},{if:[{night:true},{sight:true}],do:[{magic:'Kamienie numer 2, 5 i 7 jarzą się błękitnym światłem!'},{note:'krag'}]}],
+   codes:[{id:'krag',label:'Płyta kręgu',prompt:'numery świecących kamieni',answer:['257'],ok:'Kamienie odpowiadają cichym brzękiem. Z płyty wysuwa się kamienna szufladka.',do:[{give:'pierscien_kregu'},{give:'eliksir_many'},{xp:80},{qdone:'krag'}],fail:'Nic się nie dzieje. Może trzeba je zobaczyć… inaczej?'}]},
+ most:{name:'Most nad wąwozem',zone:'las',desc:'Kamienny most nad głębokim wąwozem. Pod przęsłem coś chrapie.',magic:'Pod mostem siedzi troll — szary, porośnięty mchem — i obserwuje cię jednym okiem.',
+   npcs:[{id:'troll',if:{noflag:'most_ok'}}],exits:{s:'rozstaje',n:'glebia'},
+   locks:{n:{if:{flag:'most_ok'},msg:'Coś ogromnego zagradza ci drogę. Spod mostu dobiega warknięcie: „Najpierw zagadka. Albo zapłata. Albo… obiad”.'}},
+   codes:[{id:'zagadka',if:{flag:'zagadka_dana'},label:'Zagadka trolla',prompt:'„powiedz <odpowiedź>”',answer:['grzebien','grzebyk','grabie','pila'],ok:'Troll drapie się po głowie. „Grrr… zgadza się. Przechodź.”',do:[{flag:'most_ok'},{xp:60}],fail:'Troll parska: „Źle! Spróbuj jeszcze raz, mądralo”.'}]},
+ glebia:{name:'Głęboki las',zone:'las',desc:'Drzewa są tu tak stare, że ich korzenie tworzą korytarze. Na zachodzie widać ruiny starego dworu, na wschodzie palisadę Grunholdu, a na północy ścieżkę, której nawet ptaki unikają.',
+   gather:[{item:'grzyb',p:.5},{item:'kora',p:.4}],exits:{s:'most',w:'stary_dwor',e:'grunhold',n:'kaplica'},
+   locks:{n:{if:{any:[{quest:'bahumat',stage:2},{questDone:'bahumat'}]},msg:'Ścieżka na północ ginie w czarnej mgle. Coś cię odpycha — jeszcze nie czas.'}}},
+ stary_dwor:{name:'Ruiny starego dworu',zone:'zakazane',desc:'Zawalone mury, puste okna i dziki bez wyrastający z kominka. W powietrzu wisi chłód, choć świeci słońce.',mobs:['upior'],exits:{e:'glebia'},
+   onEnter:[{once:true,do:[{bad:'Miejsce zakazane. Traktat cię tu nie chroni.'},{qstart:'upior'}]}],
+   actions:[{v:['wyrwij','wyciagnij','zerwij','chwyc'],o:['gwozdz','gwozdzia','kark'],if:[{fight:true},{flag:'wie_o_gwozdziu'}],combat:true,
+     do:[{say:'Rzucasz się na upiora, chwytasz zimny żelazny gwóźdź i szarpiesz z całej siły! Upiór wydaje bezgłośny krzyk i rozsypuje się w pył.'},{flag:'upior_slaby'},{kill:1}],
+     else:{if:{noflag:'wie_o_gwozdziu'},do:{sys:'Nie wiesz, czego szukać.'},else:{sys:'Upiora tu nie ma — nie ma czego wyrywać.'}},label:'Wyrwij gwóźdź',cmd:'wyrwij gwóźdź',showIf:[{fight:true},{flag:'wie_o_gwozdziu'}]}]},
+ grunhold:{name:'Grunhold',zone:'las',desc:'Wysoka palisada z zaostrzonych pni. Za bramą słychać tętent kopyt — to osada centaurów.',npcs:['centaur'],exits:{w:'glebia'}},
+ kaplica:{name:'Zapomniana Kaplica',zone:'zakazane',desc:'Kamienna kaplica bez dachu, porośnięta czarnym bluszczem. Ziemia przed ołtarzem pęka i dymi.',
+   mobs:[{id:'bahumat',if:{noflag:'muriel_wezel'}},{id:'bahumat_silny',if:{flag:'muriel_wezel'}}],exits:{s:'glebia'},
+   onEnter:[{once:true,if:{flag:'muriel_wezel'},do:{bad:'Przy ołtarzu stoi Muriel. „Dziękuję za węzeł, kochaneczko” — chichocze, a demon rośnie w siłę.'}},{if:[{flag:'dar_krolowej'},{not:{questDone:'bahumat'}}],do:{magic:'Wisior Królowej rozbłyska na twojej piersi. Demon cofa się o krok.'}}]},
+ bagno:{name:'Bagno',zone:'las',desc:'Mokradło przecięte kładkami z omszałych desek. Spod wody wystają czarne pnie.',descNight:'Nad wodą tańczą bladozielone światełka. Lepiej za nimi nie iść.',
+   mobs:['topielec'],gather:[{item:'kora',p:.65},{item:'grzyb',p:.3}],exits:{w:'sciezka',n:'wzgorze',e:'jaskinia'}},
+ wzgorze:{name:'Wzgórze z posągiem',zone:'las',desc:'Na łysym wzgórzu stoi kamienny posąg przypominający ogromną ropuchę z otwartym pyskiem. U jego stóp leżą ogryzione kości.',exits:{s:'bagno'},
+   features:{'posąg':{aliases:['posag','ropucha','pysk'],desc:'Pysk posągu jest otwarty, jakby czekał na poczęstunek. Na cokole wyryto: „NIE KARMIĆ”.'}},
+   onEnter:[{once:true,do:{qstart:'olloch'}}],
+   actions:[{v:['nakarm','daj','wloz','wrzuc','poczestuj'],o:['posag','czekolad','ropuch','pysk'],if:{has:'czekolada'},once:true,
+     do:[{take:'czekolada'},{bad:'Wrzucasz czekoladę do kamiennego pyska. Posąg mlaszcze. Pęka. Rośnie. Olloch Żarłok budzi się — i jest głodny!'},{fight:'olloch'}],
+     else:{sys:'Nie masz niczego, czym «mógłbyś|mogłabyś» go nakarmić… i może to dobrze.'},doneMsg:'Posąg jest pusty. Olloch już się obudził.'}]},
+ jaskinia:{name:'Jaskinia goblinów',zone:'las',desc:'Wilgotna jaskinia, z której śmierdzi dymem i pieczonymi grzybami. Na ścianach wiszą skradzione garnki.',mobs:['goblin',{id:'goblin_wodz',if:{quest:'centaury'}}],exits:{w:'bagno'}}
+};
+for(const [id,r] of Object.entries(R)){r.region='basniobor';r.art=r.art||id;}
+
+const NPC={
+ dale:{name:'Dale',desc:'Szczupły, małomówny pomocnik Stana. Ręce ma szorstkie od pracy.',
+  entry:[{if:{noflag:'pozn_dale'},node:'start'},{if:{quest:'samouczek',stage:9},node:'trening'},{node:'zwykle'}],
+  nodes:{
+   start:{t:'Ty pewnie jesteś {imie}. Stan mówił, że dziś przyjedziesz. Witaj w posiadłości.',o:[{t:'Dzień dobry! Co to za miejsce?',go:'miejsce'},{t:'Mam list od Stana.',go:'miejsce'}]},
+   miejsce:{t:'Stary dom, stary las i stare zasady. Stan wszystko ci wyjaśni. Ale najpierw zrób mi przysługę: zanieś ten koszyk z zakupami do kuchni. Lena na niego czeka.',o:[{t:'Jasne, zaniosę.',do:[{flag:'pozn_dale'},{say:'Dale kiwa głową i odchodzi w stronę podwórza.'}]}]},
+   trening:{t:'Stan mówi, że już widzisz to, co trzeba. Teraz naucz się bronić. Widzisz kukłę? Uderz ją. W prawdziwej walce ciosy lecą same, co dwie sekundy — a ty decydujesz, kiedy użyć umiejętności, wypić eliksir albo uciec.',o:[{t:'Spróbuję.'}]},
+   zwykle:{t:'Las jest piękny za dnia. Nocą siedź w domu. I nie pytaj, co jest w piwnicy.',o:[{t:'Co jest w piwnicy?',go:'piwnica'},{t:'Gdzie mogę poćwiczyć walkę?',go:'walka'},{t:'Do zobaczenia.'}]},
+   piwnica:{t:'Mówiłem, żebyś nie pyta«ł|ła». Sala Grozy. Więźniowie, których nie da się wypuścić. Stan trzyma klucz i daje go tylko tym, którzy na niego zasłużą.'},
+   walka:{t:'Kukła przyjmie każdy cios. A jak chcesz zarobić — sprawdź jaskinię goblinów za bagnem. Tylko za dnia.'}}},
+ stan:{name:'Stan Sorenson',aliases:['stan','dziadek'],desc:'Siwy, krzepki mężczyzna w okularach. Opiekun Baśnioboru.',
+  entry:[{if:{quest:'samouczek',stage:6},node:'poznanie'},{if:{quest:'samouczek',stage:10},node:'meldunek'},{if:{quest:'samouczek'},node:'wczesnie'},
+   {if:{quest:'vanessa',stage:2},node:'vanessa'},{if:[{questDone:'samouczek'},{noquest:'noc'},{lvl:2},{hour:[6,20]}],node:'noc'},{if:[{questDone:'noc'},{noquest:'bahumat'}],node:'bahumat'},{node:'rada'}],
+  nodes:{
+   wczesnie:{t:'Ach, to ty! Rozgość się. Porozmawiamy, gdy skończysz to, o co prosili cię inni.'},
+   poznanie:{t:'A więc jesteś! Siadaj. Powiem to tylko raz: Baśniobór to azyl. Żyją tu wróżki, satyry, najady, trolle… i rzeczy znacznie gorsze. Chroni nas traktat — dopóki przestrzegasz zasad, nic ci nie grozi.',o:[{t:'Wróżki? Naprawdę?',go:'mleko'},{t:'Jakie zasady?',go:'zasady'}]},
+   zasady:{t:'Za dnia trzymaj się ścieżek. Nocą nie wychodź z domu. Nie wchodź do miejsc zakazanych. Nie krzywdź magicznych istot. Proste? Proste. A jednak większość ludzi łamie którąś w pierwszym tygodniu.',o:[{t:'A te wróżki?',go:'mleko'}]},
+   mleko:{t:'Zwykłe oczy ich nie widzą. Potrzebujesz mleka naszej krowy, Wioli. Wydój ją — wiadro wisi w szopie — wypij mleko i idź do ogrodu. Zobaczysz, o czym mówię.',o:[{t:'Już idę.',do:{flag:'pozn_stan'}},{t:'Ja… chyba już je widzę.',if:{talent:'wrozkowa'},do:[{flag:'pozn_stan'},{npc:'Stan unosi brwi. „Bez mleka? Niezwykłe. Mimo to wydój Wiolę — mleko przyda się każdemu z nas.”'}]}]},
+   meldunek:{t:'Dale mówi, że dobrze sobie radzisz. Zostajesz na lato jako mój uczeń. Pierwsze zadanie: tu, na biurku, leży stara notatka Pattona Burgessa — mojego przodka, wielkiego podróżnika. Nikt jej nie odczytał. Może tobie się uda.',o:[{t:'Zajmę się tym.',do:{qstage:['samouczek',11]}}]},
+   noc:{t:'Posłuchaj uważnie. Dziś jest Noc Świętojańska. Tej jednej nocy traktat nie obowiązuje i wszystko, co mieszka w lesie, może wejść na nasz teren. Bądź w domu przed dziewiątą wieczorem i nie otwieraj nikomu — nawet jeśli usłyszysz mój głos.',o:[{t:'Zrozumiał«em|am».',do:{qstart:'noc'}}]},
+   bahumat:{t:'Stało się najgorsze. W Noc Świętojańską ktoś pomógł Muriel rozwiązać ostatni węzeł. Wiedźma uwolniła Bahumata — demona uwięzionego pod Zapomnianą Kaplicą. Zwykła broń go nie zrani. Lena wie więcej o Królowej Wróżek. Idź do niej.',o:[{t:'Zrobię, co trzeba.',do:{qstart:'bahumat'}}]},
+   vanessa:{t:'List? Pokaż… Na wszystkie traktaty. Vanessa należy do Stowarzyszenia Gwiazdy Wieczornej! Dobrze, że ją «zdemaskowałeś|zdemaskowałaś». Zajmę się nią — w Sali Grozy jest wolna cela.',o:[{t:'Cieszę się, że mogłem pomóc.',if:{gender:'m'},do:[{flag:'vanessa_zdemaskowana'},{qstage:['vanessa',3]}]},{t:'Cieszę się, że mogłam pomóc.',if:{gender:'f'},do:[{flag:'vanessa_zdemaskowana'},{qstage:['vanessa',3]}]}]},
+   rada:{t:'Jak ci idzie, «młody uczniu|młoda uczennico»?',o:[{t:'Co powinien«em|nam» teraz robić?',go:'cel'},{t:'Opowiedz o traktacie.',go:'zasady'},{t:'Opowiedz o Pattonie Burgessie.',go:'patton'},{t:'Do zobaczenia.'}]},
+   cel:{t:'Zajrzyj do swoich zadań („zadania”). Porozmawiaj z Leną, z Tanu i z satyrami na polanie. Badaj wszystko — Patton zostawiał sekrety w najdziwniejszych miejscach. Gdy nabierzesz sił, las sam zaprosi cię dalej.'},
+   patton:{t:'Patton opiekował się Baśnioborem ponad sto lat temu. Zostawiał szyfry, sekrety i pułapki jak okruszki. Uwielbiał zagadki — mam nadzieję, że ty też.'}}},
+ lena:{name:'Lena',desc:'Gospodyni o łagodnym uśmiechu i oczach koloru stawu. Kiedyś była kimś zupełnie innym.',
+  entry:[{if:{quest:'samouczek',stage:5},node:'koszyk'},{if:{quest:'bahumat',stage:0},node:'krolowa'},{node:'zwykle'}],
+  nodes:{
+   koszyk:{t:'Och, zakupy! Dziękuję, kochanie. Mąka, jajka, czekolada… Stan czeka na ciebie w gabinecie, na zachód od holu. A jeśli zgłodniejesz, wpisz tu „zbieraj” — w dzbanie zawsze jest mleko.',o:[{t:'Proszę bardzo.',do:[{take:'koszyk'},{flag:'koszyk_oddany'},{give:'placek'}]}]},
+   zwykle:{t:'Usiądź, odpocznij. Herbaty?',o:[{t:'Opowiedz o stawie.',go:'staw'},{t:'Co to za posąg na wzgórzu?',go:'olloch'},{t:'Kim jest złota kura z kurnika?',go:'kura'},{t:'Masz może czekoladę?',if:{noflag:'czekolada_lena'},go:'czek'},{t:'Dziękuję, nie trzeba.'}]},
+   staw:{t:'Najady są piękne i bardzo samotne. Wołają, żebyś «podszedł|podeszła» bliżej. Nigdy tego nie rób. Wiem coś o tym — kiedyś mieszkałam w tej wodzie.'},
+   olloch:{t:'Olloch Żarłok. Demon zaklęty w kamień. Budzi się, gdy ktoś go nakarmi — i z każdym kęsem rośnie. Nie dawaj mu nic. Zwłaszcza czekolady.'},
+   czek:{t:'Czekoladę? Mam jedną tabliczkę z zakupów. Tylko nie rób z nią nic głupiego, dobrze?',o:[{t:'Obiecuję.',do:[{flag:'czekolada_lena'},{give:'czekolada'}]}]},
+   kura:{t:'Złotowłosa? Hmm. Ruth, żona Stana, „wyjechała” — tak przynajmniej mówimy dzieciom. Muriel zna paskudne klątwy. Jeśli kiedyś wiedźma straci moc, kto wie, kto wróci do tej kuchni.'},
+   krolowa:{t:'Bahumat… Jest tylko jedna siła, której boi się każdy demon: światło Królowej Wróżek. Jej kapliczka stoi na wysepce pośrodku stawu. Królowa nie przyjmuje każdego — wróżki muszą ci ufać. Weź łódź z przystani, odczytaj runy na ołtarzyku i złóż czysty dar.',o:[{t:'Popłynę.',do:{flag:'lena_krolowa'}}]}}},
+ ruth:{name:'Ruth Sorenson',aliases:['ruth','babcia'],desc:'Babcia Kendry i Setha, energiczna i bystra. Jeszcze otrzepuje się z piór.',
+  nodes:{start:{t:'Wreszcie mam ręce zamiast skrzydeł! Dziękuję ci, dziecko. Częstuj się plackiem.',o:[{t:'Cieszę się, że pani wróciła.',if:{noflag:'ruth_dar'},do:[{flag:'ruth_dar'},{give:'wielki_eliksir'},{give:'wielki_eliksir'},{npc:'Ruth: Weź to na drogę. Stan zawsze zapomina o eliksirach.'}]},{t:'Do zobaczenia.'}]}}},
+ zlotowlosa:{name:'Złotowłosa',aliases:['kura','zlotowlosa'],desc:'Złota kura o wyjątkowo mądrym spojrzeniu.',
+  nodes:{start:{t:'Kura przekrzywia łebek i gdacze z naciskiem, jakby chciała coś powiedzieć — i jakby sama nie mogła uwierzyć, że jest kurą.'}}},
+ seth:{name:'Seth Sorenson',aliases:['seth'],desc:'Jedenastolatek z podrapanymi kolanami i wiecznie kombinującym spojrzeniem.',
+  entry:[{if:{noquest:'wrozka'},node:'start'},{if:{quest:'wrozka',stage:0},node:'przekonaj'},{node:'zwykle'}],
+  nodes:{
+   start:{t:'Hej! Ty też tu mieszkasz? Patrz, co złapałem!',do:{if:{sight:true},do:{magic:'W słoju trzepocze maleńka wróżka i uderza piąstkami w szkło.'},else:{say:'W słoju trzepocze piękny motyl.'}},o:[{t:'Co z tym zrobisz?',do:{qstart:'wrozka'},go:'przekonaj'}]},
+   przekonaj:{t:'Zatrzymam! Będzie mi świecić w nocy jak lampka.',o:[
+     {t:'Traktat zabrania krzywdzić magiczne istoty. Daj mi ten słój.',do:[{give:'sloj_z_wrozka'},{qstage:['wrozka',1]},{npc:'Seth: No dobra, dobra… Ale nudziarz z ciebie.'}]},
+     {t:'Rób, co chcesz.',do:[{flag:'seth_sloj'},{qstage:['wrozka',1]},{say:'Seth chowa słój do plecaka i biegnie w stronę domu.'}]}]},
+   zwykle:{t:'Dziadek mówi, że nie wolno chodzić do lasu nocą. Ale co, jeśli coś fajnego dzieje się właśnie nocą?',o:[{t:'Nawet o tym nie myśl.'},{t:'Widziałeś posąg na wzgórzu?',go:'posag'}]},
+   posag:{t:'Ta ropucha? Pewnie lubi słodycze. Wszyscy lubią słodycze.'}}},
+ kendra:{name:'Kendra Sorenson',aliases:['kendra'],desc:'Nastolatka z książką pod pachą. Uważna i rozważna.',
+  entry:[{if:{questDone:'bahumat'},node:'po'},{node:'start'}],
+  nodes:{
+   start:{t:'Cześć! Ty jesteś «tym nowym uczniem|tą nową uczennicą» dziadka? Podobno Patton Burgess ukrył w tej skrzyni skarb. Zamek ma cztery litery — próbowałam KOTY, DOMY i LATO. Nic.',o:[{t:'Masz jakąś wskazówkę?',go:'wsk'},{t:'Opowiedz o tym miejscu.',go:'miejsce'},{t:'Na razie.'}]},
+   wsk:{t:'Dziadek mówi, że Patton uwielbiał szyfry ze starożytności. Rzym i te sprawy. A zegar w holu od zawsze stoi na tej samej godzinie. Dziwne, nie?'},
+   miejsce:{t:'Seth zdążył już złamać trzy zasady. Ja wolę najpierw czytać. Wiesz, że mleko Wioli działa tylko przez dobę? Pij je codziennie, jeśli chcesz widzieć wróżki.'},
+   po:{t:'Widziałam to światło nad kaplicą! «Byłeś niesamowity|Byłaś niesamowita». Dziadek mówi, że Rycerze Świtu chcą cię poznać.'}}},
+ tanu:{name:'Tanu',desc:'Ogromny, łagodny Samoańczyk z torbą pełną fiolek. Mistrz eliksirów.',shop:['eliksir_zdrowia','eliksir_many','wielki_eliksir','ziele','grzyb','rosa','amulet_klow'],
+  entry:[{if:{noquest:'tanu'},node:'start'},{if:{quest:'tanu',stage:1},node:'oddaj'},{node:'zwykle'}],
+  nodes:{
+   start:{t:'Aloha! Jestem Tanu. Warzę eliksiry dla Stana. Chcesz się nauczyć? Przynieś mi trzy leśne zioła i dwa świecące grzyby — rosną przy leśnej ścieżce. Wpisz tam „zbieraj”.',o:[{t:'Przyniosę.',do:{qstart:'tanu'}},{t:'Co sprzedajesz?',do:{sys:'Wpisz „oferta”.'}}]},
+   oddaj:{t:'Masz składniki?',o:[{t:'Proszę.',if:{count:{ziele:3,grzyb:2}},do:[{takeN:{ziele:3,grzyb:2}},{qstage:['tanu',2]}]},{t:'Jeszcze nie.'}]},
+   zwykle:{t:'Eliksir to jak zupa, tylko zupa rzadziej wybucha. Przepisy: „przepisy”. Warzyć możesz przy kociołku w kuchni.',o:[{t:'Pokaż towary.',do:{sys:'Wpisz „oferta”.'}},{t:'Dzięki!'}]}}},
+ vanessa:{name:'Vanessa Santoro',aliases:['vanessa'],desc:'Elegancka kobieta o ciemnych oczach. Przyjaciółka Stana — podobno. Hoduje dziwne stworzenia w klatkach.',
+  entry:[{if:{noquest:'vanessa'},node:'start'},{node:'zwykle'}],
+  nodes:{start:{t:'Ach, «uczeń|uczennica» Stana. Miło mi. Zostanę tu kilka dni — pomagam w badaniach. I proszę, nie wchodź do mojego pokoju pod moją nieobecność.',do:{qstart:'vanessa'},o:[{t:'Oczywiście.'}]},
+   zwykle:{t:'Hm? Masz do mnie sprawę?',o:[{t:'Nie, nic.'}]}}},
+ coulter:{name:'Coulter Dixon',aliases:['coulter'],desc:'Starszy pan w kapeluszu, z laską i bystrym spojrzeniem. Rycerz Świtu.',
+  entry:[{if:{noflag:'rycerz'},node:'start'},{node:'zwykle'}],
+  nodes:{
+   start:{t:'Więc to ty «pokonałeś|pokonałaś» Bahumata. Rycerze Świtu potrzebują takich ludzi. Stowarzyszenie Gwiazdy Wieczornej poluje na artefakty ukryte w azylach na całym świecie. Dołączysz do nas?',
+     o:[{t:'Dołączam.',do:[{flag:'rycerz'},{rep:{rycerze:15}},{magic:'Coulter wręcza ci srebrną spinkę w kształcie wschodzącego słońca. Mapa azylów w gabinecie Stana stoi przed tobą otworem („podróż”).'},{qstart:'artefakty'}]},{t:'Muszę się zastanowić.'}]},
+   zwykle:{t:'Piasek Świętości w Zaginionej Mesie, Okulus w Żywej Fatamorganie, Translokator na Obsydianowym Pustkowiu. Zdobądź je, zanim zrobi to Stowarzyszenie. A w Wyrmroost czeka Agad — tam rodzi się nowa wojna.'}}},
+ wrozki:{name:'wróżki',aliases:['wrozki','wrozka'],magic:true,unseen:'Nad kwiatami unoszą się motyle.',desc:'Dziesiątki maleńkich, lśniących istot o motylich skrzydłach.',protect:'Skrzywdzenie wróżki to najprostszy sposób, by stracić ochronę traktatu.',
+  entry:[{if:{talent:'wrozkowa'},node:'krewna'},{if:{rep:{wrozki:15}},node:'przyjazne'},{node:'start'}],
+  nodes:{
+   start:{t:'Wróżki chichoczą i odlatują, ledwie się zbliżasz. „Duży, niezgrabny człowiek!” — piszczy cieniutki głosik.'},
+   przyjazne:{t:'Wróżki krążą wokół ciebie. „To ten człowiek, który jest dla nas dobry!” Jedna z nich zostawia ci na dłoni kroplę rosy.',o:[{t:'Dziękuję.',if:{noflag:'rosa_dzis'},do:[{give:'rosa'},{flag:'rosa_dzis'},{timer:{min:720,do:{unflag:'rosa_dzis'}}}]},{t:'Do zobaczenia.'}]},
+   krewna:{t:'Wróżki natychmiast cię otaczają. „«Brat-nie-brat|Siostra-nie-siostra»! Pachniesz światłem!” Szepczą plotki: satyry mają telewizor, najady kłamią, a stara wiedźma w lesie ciągle supła węzły.',o:[{t:'Dziękuję, przyjaciółki.',if:{noflag:'rosa_dzis'},do:[{give:'rosa'},{flag:'rosa_dzis'},{timer:{min:720,do:{unflag:'rosa_dzis'}}}]},{t:'Do zobaczenia.'}]}}},
+ najady:{name:'najady',aliases:['najady','najada'],magic:true,unseen:'Woda przy brzegu marszczy się, choć nie ma wiatru.',desc:'Piękne, blade, z włosami jak wodorosty. Ich uśmiechy są odrobinę za szerokie.',protect:'Atakowanie najad w ich własnym stawie to fatalny pomysł.',
+  nodes:{start:{t:'„Chodź bliżej… Pokażemy ci skarby z dna. Tylko podejdź do wody…”',o:[
+    {t:'Podchodzę bliżej.',do:[{bad:'Lodowate dłonie chwytają cię za kostki i ciągną pod wodę! Wyrywasz się w ostatniej chwili, krztusząc się.'},{hp:-25}]},
+    {t:'Nie, dziękuję. Znam wasze sztuczki.',do:{say:'Najady syczą i znikają pod powierzchnią.'}},{t:'Znacie Lenę?',go:'lena'}]},
+   lena:{t:'„Lena nas zostawiła! Wybrała śmiertelnika! Powiedz jej, że woda pamięta.”'}}},
+ satyry:{name:'Newel i Doren',aliases:['satyry','satyr','newel','doren'],magic:true,unseen:'Słyszysz chichot zza drzewa, ale nikogo nie widzisz.',desc:'Dwaj satyrowie: kozie nogi, rogi, chytre uśmiechy i wielka miłość do telewizji.',
+  shop:['czekolada','noz','kurtka','plaszcz','eliksir_zdrowia'],repDisc:'satyry',
+  entry:[{if:{noquest:'baterie'},node:'start'},{if:{quest:'baterie',stage:1},node:'oddaj'},{node:'zwykle'}],
+  nodes:{
+   start:{t:'Newel: „Ej, człowieku! Masz może… baterie?” Doren: „Nasza magiczna skrzynka z obrazkami zgasła w połowie meczu!”',o:[{t:'Zobaczę, co da się zrobić.',do:{qstart:'baterie'}},{t:'Jaka skrzynka?',go:'tv'}]},
+   tv:{t:'Doren: „Telewizor! Najwspanialszy wynalazek ludzkości. Lepszy od ognia.” Newel: „I od kół. Koła są przereklamowane.”',o:[{t:'Poszukam baterii.',do:{qstart:'baterie'}}]},
+   oddaj:{t:'Newel: „Czy to… czy ty masz BATERIE?!”',o:[{t:'Proszę, to dla was.',if:{has:'baterie'},do:[{take:'baterie'},{qstage:['baterie',2]}]},{t:'Jeszcze nie.'}]},
+   zwykle:{t:'Doren: „Nasz ulubiony dostawca!” Newel: „Coś kupisz? Mamy towary… z różnych źródeł.”',o:[{t:'Pokażcie ofertę.',do:{sys:'Wpisz „oferta”.'}},
+     {t:'Chcę sprzedać słój z wróżką.',if:{has:'sloj_z_wrozka'},do:[{take:'sloj_z_wrozka'},{gold:40},{rep:{wrozki:-15,stowarzyszenie:5,satyry:5}},{flag:'sprzedana_wrozka'},{qstage:['wrozka',2]},{npc:'Newel: „Hehe. Nikomu ani słowa.”'}]},{t:'Na razie nic.'}]}}},
+ troll:{name:'troll mostowy',aliases:['troll'],magic:true,unseen:'Spod mostu dobiega chrapanie, ale nikogo tam nie widzisz.',desc:'Szary, porośnięty mchem, z nosem jak ziemniak.',protect:'Troll warczy: „Bić się? Proszę bardzo” (wybierz to w rozmowie).',
+  nodes:{start:{t:'„Hrrm. Most mój. Chcesz przejść — płać albo zgaduj.”',o:[
+    {t:'Zgadnę. Jaka zagadka?',do:[{flag:'zagadka_dana'},{note:'zagadka'},{qstart:'most'}],go:'zagadka'},
+    {t:'Zapłacę 40 zł.',if:{gold:40},do:[{gold:-40},{flag:'most_ok'},{qstart:'most'},{npc:'Troll chowa monety do dziupli. „Przechodź.”'}]},
+    {t:'Przejdę siłą!',do:[{qstart:'most'},{fight:'troll_mostowy'}]}]},
+   zagadka:{t:'„Ma zęby, a nie gryzie. Chodzi po głowie, a nie ma nóg. Co to? Odpowiedz: powiedz, i słowo.”'}}},
+ muriel:{name:'Muriel Taggert',aliases:['muriel','wiedzma'],desc:'Stara wiedźma oplątana pnączami, które same zawiązują się w węzły.',
+  entry:[{if:{noquest:'muriel'},node:'start'},{node:'znowu'}],
+  nodes:{
+   start:{t:'„Ach, gość. Jak dawno nikt mnie nie odwiedzał. Pomożesz starej kobiecie? Ten jeden mały supełek… wystarczy, że na niego dmuchniesz.”',do:{qstart:'muriel'},o:[
+     {t:'Dmucham w węzeł.',do:[{flag:'muriel_wezel'},{bad:'Węzeł rozplata się z sykiem. Muriel prostuje się, a jej oczy błyszczą.'},{npc:'Muriel: „Dziękuję, kochaneczko. Weź to — uczciwa zapłata.”'},{give:'amulet_muriel'},{rep:{stowarzyszenie:10,rycerze:-5}},{qstage:['muriel',1]}]},
+     {t:'Nie. Lena mnie przed tobą ostrzegała.',do:[{npc:'Muriel: „Lena. Ta mokra dziewucha. Jeszcze pożałujesz.”'},{rep:{rycerze:5}},{xp:40},{qstage:['muriel',1]}]},
+     {t:'Dlaczego jesteś uwięziona?',go:'dlaczego'}]},
+   dlaczego:{t:'„Za drobiazg. Za odrobinę magii, której nikt nie zrozumiał. Każdy węzeł to rok mojej niewoli. Pomóż mi…”',o:[{t:'Wróćmy do tego węzła.',go:'start'}]},
+   znowu:{t:'„«Wróciłeś|Wróciłaś», kochaneczko?” Pnącza szeleszczą jak suche liście.'}}},
+ centaur:{name:'Kamienne Kopyto',aliases:['centaur','kopyto','kamienne kopyto'],magic:true,unseen:'Słyszysz tętent kopyt, ale brama Grunholdu wydaje się pusta.',desc:'Potężny centaur o siwej grzywie, z łukiem na plecach.',
+  entry:[{if:{noquest:'centaury'},node:'start'},{if:[{quest:'centaury'},{killed:'goblin_wodz'}],node:'nagroda'},{node:'zwykle'}],
+  nodes:{
+   start:{t:'„Człowiek w Grunholdzie. Rzadki widok. Gobliny z jaskini za bagnem kradną nasze zapasy. Ich wódz pokaże się temu, kto przyjdzie z naszym błogosławieństwem. Pokonaj go, a zyskasz szacunek centaurów.”',o:[{t:'Zajmę się goblinami.',do:{qstart:'centaury'}},{t:'Nie teraz.'}]},
+   nagroda:{t:'„Wódz goblinów pokonany. Grunhold pamięta przysługi.”',o:[{t:'Do usług.',do:{qstage:['centaury',1]}}]},
+   zwykle:{t:'„Ludzie żyją krótko i głośno. Ty przynajmniej jesteś «pożyteczny|pożyteczna».”'}}}
+};
+
+const Q={
+ samouczek:{name:'Przybycie do Baśnioboru',main:true,tutorial:true,stages:[
+  {t:'Rozejrzyj się.',hint:'Wpisz „patrz” (albo „p”) i naciśnij Enter. Możesz też klikać przyciski pod tekstem.',when:{cmd:'patrz'}},
+  {t:'Idź na północ, do bramy posiadłości.',hint:'Wpisz „n” (północ) albo kliknij „→ północ”.',when:{room:'brama'}},
+  {t:'Porozmawiaj z mężczyzną przy bramie.',hint:'Wpisz „rozmawiaj dale”, a potem wybierz odpowiedź cyfrą, np. „1”.',when:{flag:'pozn_dale'}},
+  {t:'Podnieś koszyk z zakupami.',hint:'Wpisz „weź koszyk”. Potem „i” pokaże, co niesiesz.',when:{has:'koszyk'}},
+  {t:'Zanieś koszyk do kuchni w domu.',hint:'Droga: n (podjazd), n (ganek), n (hol), e (kuchnia).',when:{room:'kuchnia'}},
+  {t:'Oddaj koszyk Lenie.',hint:'Wpisz „rozmawiaj lena”.',when:{flag:'koszyk_oddany'}},
+  {t:'Znajdź Stana Sorensona w gabinecie.',hint:'Z kuchni: w (hol), w (gabinet). Potem „rozmawiaj stan”.',when:{flag:'pozn_stan'}},
+  {t:'Weź wiadro z szopy i wydój Wiolę w stodole.',hint:'Z podjazdu: w (podwórze), w (szopa) → „weź wiadro”. Potem e, n (stodoła) → „dój wiolę”.',when:{has:'mleko'}},
+  {t:'Wypij mleko Wioli i rozejrzyj się w ogrodzie.',hint:'„wypij mleko”, potem idź do ogrodu (z podjazdu: e).',when:[{room:'ogrod'},{sight:true}]},
+  {t:'Stocz walkę treningową z kukłą na podwórzu.',hint:'Na podwórzu: „atakuj kukłę”. W walce kliknij swoją umiejętność albo wpisz jej nazwę.',when:{killed:'kukla'}},
+  {t:'Zamelduj się u Stana w gabinecie.',hint:'Wpisz „rozmawiaj stan” w gabinecie.'}],
+  reward:{xp:80,gold:20,items:['eliksir_zdrowia','eliksir_zdrowia'],do:[{qstart:'szyfr_pattona'},{sys:'Samouczek ukończony! Świat stoi otworem. Przydatne polecenia: „zadania”, „notatnik”, „pomoc”.'}]}},
+ szyfr_pattona:{name:'Szyfr Pattona',main:true,stages:[
+  {t:'Obejrzyj notatkę Pattona na biurku w gabinecie Stana.',hint:'W gabinecie: „zbadaj notatkę”. Wskazówki trafiają do notatnika.',when:{flag:'notatka_pattona'}},
+  {t:'Rozszyfruj notatkę i użyj odpowiedzi tam, gdzie pasuje. Może coś w domu zna klucz…',hint:'Szyfry łamiesz sam«|a» — na kartce lub w głowie. „notatnik” zbiera wskazówki.',when:{flag:'skrzynia_otwarta'}}],
+  reward:{xp:120,do:[{flag:'klucz_piwnicy'},{npc:'Stan (zza drzwi): „Skrzynia Pattona otwarta?! «Zasłużyłeś|Zasłużyłaś» na zaufanie. Masz, oto klucz do piwnicy.”'},{sys:'Możesz teraz zejść do piwnicy (z holu: d).'},{qstart:'sala_grozy'}]}},
+ sala_grozy:{name:'Brama Sali Grozy',main:true,stages:[
+  {t:'Zejdź do piwnicy i obejrzyj żelazne drzwi.',when:{flag:'drzwi_obejrzane'}},
+  {t:'Znajdź cztery znaki z cyframi. Dziennik Pattona podpowiada, gdzie szukać.',hint:'Przeczytaj dziennik („czytaj dziennik”). Znaki bywają ukryte — badaj przedmioty wymienione w opisach.',when:{flag:'sala_otwarta'}},
+  {t:'Wejdź do Sali Grozy i pokonaj to, co tam czeka.',when:{killed:'cien_sali'}}],
+  reward:{xp:150,gold:40}},
+ wrozka:{name:'Wróżka w słoju',stages:[
+  {t:'Porozmawiaj z Sethem o tym, co złapał.'},
+  {t:'Zdecyduj o losie wróżki ze słoja. Uwięziona do zmroku, zmieni się w coś złego.',hint:'Wypuść ją pod gołym niebem: „użyj słój”.'}],
+  reward:{xp:40}},
+ baterie:{name:'Baterie dla satyrów',stages:[
+  {t:'Znajdź baterie. Może Dale ma jakieś w szopie?',when:{has:'baterie'}},
+  {t:'Zanieś baterie satyrom na polanę.'}],
+  reward:{xp:60,gold:50,rep:{satyry:15},items:['tabliczka_run'],do:{npc:'Doren wciska ci w dłoń płaski kamyk: „Znaleźliśmy to w strumieniu. Jakieś bazgroły wróżek”.'}}},
+ tanu:{name:'Lekcja eliksirów',stages:[
+  {t:'Zbierz 3 leśne zioła i 2 świecące grzyby (leśna ścieżka, „zbieraj”).',when:{count:{ziele:3,grzyb:2}}},
+  {t:'Oddaj składniki Tanu w kuchni.'}],
+  reward:{xp:70,do:[{flag:'przepisy_tanu'},{give:'eliksir_zdrowia'},{npc:'Tanu: Teraz znasz moje przepisy. Wpisz „przepisy”, a potem warz przy kociołku.'}]}},
+ noc:{name:'Noc Świętojańska',main:true,stages:[
+  {t:'Bądź w domu przed 21:00. Tej nocy traktat nie obowiązuje!',hint:'Wróć do domu i przeczekaj do wieczora: „czekaj 3” przesuwa czas o 3 godziny.'},
+  {t:'Przetrwaj Noc Świętojańską w domu. Nie otwieraj nikomu!',hint:'W pokoju na piętrze możesz przespać noc („odpocznij”).'}],
+  reward:{xp:200,gold:30,rep:{rycerze:5},do:{if:{flag:'noc_otwarte'},do:{sys:'Stan kręci głową na widok wyłamanych drzwi, ale nic nie mówi.'},else:{say:'Stan klepie cię po ramieniu: „Wytrzymał«eś|aś». Nie każdy by potrafił”.'}}}},
+ bahumat:{name:'Upadek Bahumata',main:true,stages:[
+  {t:'Porozmawiaj z Leną o Królowej Wróżek.',when:{flag:'lena_krolowa'}},
+  {t:'Popłyń łodzią na wysepkę, odczytaj runy i złóż Królowej czysty dar.',hint:'Runy pomoże odczytać coś od satyrów. Czysty dar… srebrny i dźwięczny.',when:{flag:'dar_krolowej'}},
+  {t:'Z darem Królowej idź do Zapomnianej Kaplicy (głęboki las, na północ) i pokonaj Bahumata.',when:{any:[{killed:'bahumat'},{killed:'bahumat_silny'}]}}],
+  reward:{xp:500,gold:120,rep:{wrozki:20,rycerze:20},do:[{flag:'ruth_wrocila'},{magic:'Gdy demon pada, przez Baśniobór przetacza się fala światła. Węzły Muriel pękają, a w kurniku złota kura zamienia się z powrotem w Ruth Sorenson!'},{sys:'W holu czeka na ciebie ktoś nowy.'}]}},
+ most:{name:'Most trolla',stages:[{t:'Przejdź przez most trolla: zagadka, zapłata albo walka.',when:{flag:'most_ok'}}],reward:{xp:30}},
+ krag:{name:'Sekret kamiennego kręgu',stages:[{t:'Rozwiąż zagadkę kręgu. Może trzeba tu wrócić nocą… i zobaczyć więcej niż zwykle?'}]},
+ olloch:{name:'Posąg na wzgórzu',stages:[{t:'Posąg lepiej zostawić w spokoju… chyba że chcesz zmierzyć się z Ollochem Żarłokiem.',when:{killed:'olloch'}}],reward:{xp:100}},
+ upior:{name:'Upiór starego dworu',stages:[
+  {t:'W ruinach dworu straszy upiór, którego nie rani zwykła broń. Dowiedz się, jak go pokonać.',when:{flag:'wie_o_gwozdziu'}},
+  {t:'Pokonaj upiora — w trakcie walki wyrwij mu gwóźdź z karku.',when:{killed:'upior'}}],
+  reward:{xp:120,gold:40}},
+ muriel:{name:'Węzły wiedźmy',stages:[{t:'Zdecyduj, czy pomóc wiedźmie Muriel.'}],reward:{xp:30}},
+ centaury:{name:'Gobliny z bagna',stages:[{t:'Pokonaj wodza goblinów w jaskini za bagnem i wróć do Grunholdu.'}],reward:{xp:160,rep:{centaury:20},items:['wlocznia']}},
+ vanessa:{name:'Lustrzany list',stages:[
+  {t:'Coś jest nie tak z Vanessą. Rozejrzyj się w jej pokoju.',when:{has:'list_vanessy'}},
+  {t:'List jest napisany na wspak. Jak go odczytać?',hint:'Przeczytaj list („czytaj list”). Może przyda się coś z twojego pokoju.',when:{flag:'list_odczytany'}},
+  {t:'Pokaż Stanowi, co «odkryłeś|odkryłaś».'}],
+  reward:{xp:150,rep:{rycerze:10,stowarzyszenie:-10}}},
+ artefakty:{name:'Wielkie artefakty',main:true,stages:[
+  {t:'Zdobądź trzy artefakty: Piasek Świętości (Zaginiona Mesa), Okulus (Żywa Fatamorgana) i Translokator (Obsydianowe Pustkowie).',hint:'Podróże zaczynasz w gabinecie Stana („podróż”).',when:{has:['piasek','okulus','translokator']}},
+  {t:'Zanieś wieści do Wyrmroost — porozmawiaj z Agadem.',when:{flag:'agad_artefakty'}}],
+  reward:{xp:600,rep:{rycerze:20}}}
+};
+
+BAS.registerPack({id:'basniobor',name:'Baśniobór',version:1,art,rooms:R,npcs:NPC,quests:Q,
+ clock:[
+  {at:'21:00',if:{quest:'noc',stage:0},do:[{flag:'noc_swietojanska'},{qstage:['noc',1]},{bad:'Zaczyna się Noc Świętojańska! Granice traktatu znikają. Z lasu dobiega wycie, śmiech i bębny.'},{if:{not:{zone:'dom'}},do:{bad:'Nie jesteś w domu! Biegnij, póki możesz!'}}]},
+  {at:'21:00',if:{flag:'seth_sloj'},do:[{unflag:'seth_sloj'},{flag:'diablik_w_domu'},{rep:{wrozki:-5}},{bad:'Z piętra dobiega brzęk tłuczonego szkła! Wróżka ze słoja Setha przemieniła się w diablika i grasuje na korytarzu.'}]},
+  {at:'21:00',if:{has:'sloj_z_wrozka'},do:[{takeN:{sloj_z_wrozka:1}},{bad:'Słój w twoim plecaku pęka! Wróżka, więziona do zmroku, przemienia się w diablika!'},{rep:{wrozki:-10}},{fight:'diablik'}]},
+  {at:'00:00',if:[{flag:'noc_swietojanska'},{zone:'dom'}],do:{say:'Ktoś łomocze do drzwi wejściowych. „Otwórz! To ja, Stan! Zgubiłem klucze!” Głos brzmi prawie jak Stan… prawie. (W holu możesz „otworzyć drzwi” — ale czy «powinieneś|powinnaś»?)'}},
+  {at:'06:00',if:{flag:'noc_swietojanska'},do:[{unflag:'noc_swietojanska'},{say:'Świt! Noc Świętojańska minęła. Stwory wracają do lasu, a traktat znów obowiązuje.'},{qstage:['noc',2]},{flag:'bahumat_wolny'}]}
+ ],
+ patch:{mobs:{diablik:{onKill:[{unflag:'diablik_w_domu'},{if:{quest:'wrozka'},do:{qstage:['wrozka',2]}}]}}}
+});
+})();
+
+</script>
+<script>
+/* ===== PACZKA: AZYLE ŚWIATA (szkielet do rozbudowy) ===== */
+(()=>{
+const A=String.raw;
+const art={};
+const reset=[{unflag:['mp1','mp2','mp3']},{bad:'Płyty wyskakują do góry, a z sufitu sypie się piach. Kolejność się nie zgadza!'},{hp:-8}];
+const plate=(o,cond,ok)=>({v:['nacisnij','wcisnij','stan','nadepnij','dotknij'],o,do:[{if:cond,do:ok,else:reset}]});
+const R={
+ mesa_brama:{region:'mesa',name:'Brama Zaginionej Mesy',zone:'dom',travel:true,desc:'Płaskowyż wznosi się nad pustynią jak czerwony stół. U jego stóp stoi brama z kości bawołu, a na skale obok widać stare malowidło.',
+   npcs:['straznik_mesy_npc'],exits:{n:'mesa_jaskinia'},onEnter:[{once:true,do:{qstart:'piktogramy'}}],
+   features:{'malowidło':{aliases:['malowidlo','skala'],desc:'Malowidło opowiada historię: słońce, wijący się wąż, ptak z rozpostartymi skrzydłami i księżyc. Pod spodem tekst w kilku językach.',note:'piktogramy'}}},
+ mesa_jaskinia:{region:'mesa',name:'Jaskinia w płaskowyżu',zone:'las',desc:'Chłodny korytarz wykuty w czerwonej skale. W podłodze cztery płyty z symbolami: słońce, wąż, księżyc i ptak. Dalej — zamurowane przejście.',
+   mobs:['zombie','mumia'],exits:{s:'mesa_brama',n:'mesa_krypta'},
+   locks:{n:{if:{flag:'mesa_otwarta'},msg:'Przejście jest zamurowane. Płyty w podłodze muszą coś otwierać.'}},
+   actions:[
+    plate(['slonce'],{noflag:'mp1'},[{flag:'mp1'},{sys:'Płyta ze słońcem zapada się z klikiem.'}]),
+    plate(['waz','weza'],[{flag:'mp1'},{noflag:'mp2'}],[{flag:'mp2'},{sys:'Płyta z wężem zapada się z klikiem.'}]),
+    plate(['ptak','ptaka'],[{flag:'mp2'},{noflag:'mp3'}],[{flag:'mp3'},{sys:'Płyta z ptakiem zapada się z klikiem.'}]),
+    plate(['ksiezyc'],{flag:'mp3'},[{flag:'mesa_otwarta'},{say:'Ostatnia płyta zapada się. Zamurowane przejście rozsuwa się z łoskotem!'},{xp:80}])],
+   codes:[{id:'pikto',if:{noflag:'mesa_otwarta'},label:'Płyty w podłodze',prompt:'naciskaj płyty („naciśnij słońce”) albo wpisz całą kolejność',answer:['slonce waz ptak ksiezyc'],ok:'Płyty zapadają się jedna po drugiej. Przejście się otwiera!',do:[{flag:'mesa_otwarta'},{xp:80}],failDo:reset}]},
+ mesa_krypta:{region:'mesa',name:'Krypta Mesy',zone:'zakazane',desc:'Okrągła komnata. Na kamiennym tronie siedzi olbrzymia mumia w koronie z piór, a w jej dłoniach połyskuje złoty piasek.',mobs:['straznik_mesy'],exits:{s:'mesa_jaskinia'}},
+ fm_oaza:{region:'fatamorgana',name:'Oaza',zone:'dom',travel:true,desc:'Palmy, studnia i rozedrgane powietrze. Horyzont przesuwa się, kiedy mrugasz. Na piasku ktoś narysował mapę.',npcs:['wedrowiec'],exits:{n:'fm_dom'},
+   onEnter:[{once:true,do:{qstart:'okulus'}}],
+   features:{mapa:{aliases:['piasek','rysunek'],desc:'Mapa narysowana patykiem: dom, strzałki i wieża. Podpis: „Dom ucieka. W jego drzwiach ustaw kompas: dwa razy wschód, raz północ, raz zachód”.',note:'mapa_fm'}}},
+ fm_dom:{region:'fatamorgana',name:'Uciekający dom',zone:'las',desc:'Dom z gliny, który przy każdym twoim kroku przesuwa się o kilka metrów. W drzwiach tkwi mosiężny kompas z pokrętłem.',mobs:['miraz'],exits:{s:'fm_oaza',u:'fm_wieza'},
+   locks:{u:{if:{flag:'fm_otwarte'},msg:'Drzwi uciekają ci sprzed nosa. Najpierw trzeba ustawić kompas.'}},
+   features:{kompas:{desc:'Pokrętło kompasu można ustawiać w kolejne kierunki. Wpisz sekwencję, np. „wpisz n s e w” (litery: n, s, e, w).'}},
+   codes:[{id:'kompas',label:'Kompas w drzwiach',prompt:'sekwencja kierunków',answer:['eenw','wschod wschod polnoc zachod','ws ws pn za','wsch wsch pn zach'],ok:'Kompas obraca się z brzękiem. Dom zatrzymuje się, a za drzwiami widać schody prowadzące do wieży.',do:[{flag:'fm_otwarte'},{xp:80}],fail:'Dom szarpie się i odskakuje o kilka metrów. Zła sekwencja.'}]},
+ fm_wieza:{region:'fatamorgana',name:'Wieża Okulusa',zone:'zakazane',desc:'Szczyt wieży bez dachu. Pośrodku unosi się kryształowa kula, a wokół niej wiruje piasek, układając się w ogromne oko.',mobs:['straznik_okulusa'],exits:{d:'fm_dom'}},
+ ob_obozowisko:{region:'obsydian',name:'Obóz Rycerzy Świtu',zone:'dom',travel:true,rest:true,desc:'Obóz na skraju czarnej, szklistej równiny. Ziemia trzeszczy pod butami jak potłuczone szkło. Przy ognisku można odpocząć.',npcs:['warren'],exits:{n:'ob_skarbiec'},
+   onEnter:[{once:true,do:{qstart:'translokator'}}]},
+ ob_skarbiec:{region:'obsydian',name:'Wrota skarbca',zone:'las',desc:'Czarne wrota w obsydianowym wzgórzu. Przed nimi cztery dźwignie z kamiennymi tarczami, a nad wrotami wyryto napis.',mobs:['ognisty_ogar'],exits:{s:'ob_obozowisko',n:'ob_krypta'},
+   locks:{n:{if:{flag:'ob_otwarte'},msg:'Wrota są zamknięte. Cztery dźwignie czekają.'}},
+   features:{napis:{desc:'„Cztery dźwignie, cztery liczby: nogi pająka, nogi centaura, oczy cyklopa, skrzydła gryfa.”',note:'zagadka_ob'}},
+   codes:[{id:'dzwignie',label:'Cztery dźwignie',prompt:'cztery cyfry',answer:['8412'],ok:'Dźwignie opadają jedna po drugiej. Wrota rozchylają się, buchając żarem.',do:[{flag:'ob_otwarte'},{xp:90}],fail:'Dźwignie wracają na miejsce z sykiem pary.'}]},
+ ob_krypta:{region:'obsydian',name:'Skarbiec Translokatora',zone:'zakazane',desc:'Komnata z czarnego szkła. Na postumencie leży mosiężny przedmiot z obracającymi się pierścieniami. Przy ścianie stoi posąg… który właśnie otwiera oczy.',mobs:['kolos'],exits:{s:'ob_skarbiec'}},
+ wr_twierdza:{region:'wyrmroost',name:'Twierdza strażników',zone:'dom',travel:true,rest:true,desc:'Kamienna twierdza na skalnej półce. Za murami ciągną się góry, nad którymi krążą skrzydlate cienie. Na stole leżą notatki pokryte kropkami i kreskami.',
+   npcs:['agad'],exits:{n:'wr_przelecz'},onEnter:[{once:true,do:{qstart:'bebny'}}],
+   features:{notatki:{aliases:['stol','kartki'],desc:'Notatki Agada. Jedna kartka dotyczy „rytmów straży”. Zabierasz ją.',once:true,do:{give:'ksiega_agada'}}}},
+ wr_przelecz:{region:'wyrmroost',name:'Przełęcz Wiatrów',zone:'las',desc:'Wąska przełęcz między granitowymi ścianami. Wiatr wyje, a na skałach widać ślady pazurów długich jak twoje ramię.',mobs:['wywerna'],exits:{s:'wr_twierdza',n:'wr_bebny',e:'wr_jaskinia'},
+   locks:{e:{if:{flag:'bebny_ok'},msg:'Ścieżka na wschód kończy się urwiskiem. Strażnicy mówią, że drogę otwiera Brama Bębnów.'}}},
+ wr_bebny:{region:'wyrmroost',name:'Brama Bębnów',zone:'las',desc:'Kamienna brama wbudowana w zbocze. Przed nią stoją cztery wielkie bębny. Gdy podchodzisz, niewidzialne pałeczki wybijają rytm.',mobs:['troll_gorski'],exits:{s:'wr_przelecz'},
+   features:{'bębny':{aliases:['bebny','rytm'],desc:'Bębny wybijają: krótkie-krótkie-krótkie, przerwa, krótkie-długie-długie, przerwa, krótkie-krótkie, przerwa, długie. Zapisujesz: ··· / ·–– / ·· / –',note:'bebny',talent:{czarodziej:'Dawny kod strażników. Odczytujesz bez trudu: S-W-I-T.'}}},
+   codes:[{id:'bebny',label:'Brama Bębnów',prompt:'„powiedz <słowo>”',answer:['swit'],ok:'Bębny milkną. Gdzieś za przełęczą z hukiem opada kamienny most — droga do leża Króla Smoków stoi otworem.',do:[{flag:'bebny_ok'},{xp:120}],fail:'Bębny zaczynają rytm od nowa, głośniej i groźniej.'}]},
+ wr_jaskinia:{region:'wyrmroost',name:'Leże Celebranta',zone:'zakazane',desc:'Ogromna grota wyłożona złotem i klejnotami. W półmroku spoczywa smok tak wielki, że jego oddech porusza powietrzem jak wiatr. To Celebrant Sprawiedliwy, Król Smoków.',npcs:['celebrant'],exits:{w:'wr_przelecz'},
+   onEnter:[{if:{not:{any:[{talent:'pogromca'},{flag:'odwaga'}]}},do:[{bad:'Smoczy strach spada na ciebie jak lawina. Nie możesz się ruszyć, nie możesz oddychać…'},{hp:-30},{sys:'Uciekasz na oślep. Potrzebujesz odporności na smoczy strach — talentu pogromcy albo eliksiru odwagi od Agada.'},{tp:'wr_przelecz'}]}]},
+ zz_brzeg:{region:'zzyzx',name:'Brzeg Zzyzx',zone:'dom',travel:true,desc:'Czarna wyspa pośrodku szarego morza. Na brzegu wznosi się brama z pięcioma zamkami — za nią leży więzienie demonów, zbudowane, gdy świat był młody.',exits:{},
+   features:{brama:{aliases:['zamki'],desc:'Pięć zamków, każdy innego kształtu. Piasek, Okulus i Translokator drżą w twoim plecaku, jakby rozpoznawały to miejsce. Brama milczy. Jeszcze.'}},
+   onEnter:[{once:true,do:[{magic:'Tu kończy się znana mapa. Brama Zzyzx czeka na dalszy ciąg historii.'},{sys:'(To miejsce jest punktem zaczepienia dla przyszłych paczek świata: nowe lokacje dołączysz przez „patch” do zz_brzeg.)'}]}]}
+};
+for(const [id,r] of Object.entries(R))r.art=r.art||id;
+
+const NPC={
+ straznik_mesy_npc:{name:'stary strażnik Mesy',aliases:['straznik','strażnik'],desc:'Pomarszczony mężczyzna w kapeluszu z szerokim rondem. Pilnuje Mesy od pięćdziesięciu lat.',shop:['miecz','kolczuga','wielki_eliksir','eliksir_many'],
+  nodes:{start:{t:'Witaj, «wysłanniku|wysłanniczko» Rycerzy Świtu. Piasek Świętości spoczywa w krypcie, strzeżony przez umarłego króla. Drzwi otwiera opowieść z malowidła — po płytach trzeba stąpać w jej kolejności.',o:[{t:'Co sprzedajesz?',do:{sys:'Wpisz „oferta”.'}},{t:'Dziękuję.'}]}}},
+ wedrowiec:{name:'wędrowiec w zawoju',aliases:['wedrowiec'],desc:'Postać okutana w płótno. Nie widać twarzy.',
+  nodes:{start:{t:'„Okulus widzi wszystko, ale nie każdy, kto w niego spojrzy, wraca. Strażnik wieży nigdy nie śpi.”',o:[{t:'Jak dostać się do wieży?',go:'jak'}]},
+   jak:{t:'„Mapa na piasku mówi prawdę. Dom ucieka tylko przed tymi, którzy idą na ślepo.”'}}},
+ warren:{name:'Warren Burgess',aliases:['warren'],desc:'Rycerz Świtu o białych włosach i szelmowskim uśmiechu. Daleki potomek Pattona.',
+  nodes:{start:{t:'Hej! Ty jesteś uczniem Stana? Translokator przenosi człowieka w miejsce, w którym już był. Stowarzyszenie by za niego zabiło. Wrota otwiera zagadka liczb — w sam raz dla ucznia, który rozgryzł szyfr Pattona.',o:[{t:'Masz jakąś radę?',go:'rada'},{t:'Idę.'}]},
+   rada:{t:'Ogary są szybkie, ale kruche. Kolos jest wolny — uderzaj i nie stój w miejscu. I miej przy sobie eliksiry. Przy ognisku możesz odpocząć.'}}},
+ agad:{name:'Agad',desc:'Sędziwy czarodziej o długiej, srebrnej brodzie. Jeden z ostatnich dawnych opiekunów Wyrmroost.',shop:['eliksir_odwagi','wielki_eliksir','eliksir_many','rozdzka','smoczy_pancerz','smocza_klinga'],
+  entry:[{if:{quest:'artefakty',stage:1},node:'artefakty'},{node:'start'}],
+  nodes:{
+   start:{t:'Witaj w Wyrmroost. Smoki szepczą o buncie, a ja jestem już stary. Jeśli chcesz stanąć przed Celebrantem, potrzebujesz odporności na smoczy strach — mam eliksiry odwagi. Drogę do jego leża otwiera Brama Bębnów. Jej kod zapisałem w notatkach na stole.',
+     o:[{t:'Naucz mnie warzyć eliksir odwagi.',if:{noflag:'przepis_odwagi'},do:[{flag:'przepis_odwagi'},{npc:'Agad: Dwie bagienne kory i kropla rosy wróżek. Proste, jeśli masz kociołek.'}]},{t:'Pokaż towary.',do:{sys:'Wpisz „oferta”.'}},{t:'Do zobaczenia.'}]},
+   artefakty:{t:'Piasek, Okulus i Translokator w rękach Rycerzy… Dobra robota. Ale to dopiero początek. Na wyspie Zzyzx drżą zamki więzienia demonów.',o:[{t:'Co mam robić dalej?',do:[{flag:'agad_artefakty'},{npc:'Agad: Najpierw porozmawiaj z Celebrantem. Potem — Zzyzx.'}]}]}}},
+ celebrant:{name:'Celebrant Sprawiedliwy',aliases:['celebrant','smok','krol smokow'],desc:'Król Smoków. Łuski jak platyna, oczy jak dwa słońca.',protect:'Atakować Króla Smoków? To byłby ostatni błąd w twoim życiu.',
+  entry:[{if:{questDone:'celebrant'},node:'po'},{node:'start'}],
+  nodes:{
+   start:{t:'„Człowiek, który patrzy mi w oczy i nie drży. Ciekawe. «Przyszedłeś|Przyszłaś» mnie błagać czy mi grozić?”',do:{qstart:'celebrant'},o:[
+     {t:'«Przyszedłem|Przyszłam» rozmawiać. Azyl musi przetrwać.',do:{rep:{smoki:10}},go:'rozmowa'},
+     {t:'Rycerze Świtu nie pozwolą ci odejść.',do:{rep:{smoki:-10}},go:'grozba'}]},
+   rozmowa:{t:'„Azyl to więzienie, mały człowieku. Smoki rządziły światem, zanim twój gatunek nauczył się krzesać ogień. Ale doceniam szczerość. Przekaż Agadowi: Wyrmroost nie upadnie… dziś.”',o:[{t:'Przekażę.',do:{qstage:['celebrant',1]}}]},
+   grozba:{t:'„Grozisz mi? W MOIM leżu?” Ziemia drży od smoczego śmiechu. „Odejdź, póki twoja zuchwałość mnie bawi.”',o:[{t:'Odchodzę.',do:[{qstage:['celebrant',1]},{tp:'wr_przelecz'}]}]},
+   po:{t:'Smok otwiera jedno oko. „Znowu ty. Moja cierpliwość ma granice.”'}}}
+};
+const Q={
+ piktogramy:{name:'Piasek Świętości',stages:[
+  {t:'Otwórz kryptę Mesy, stąpając po płytach w kolejności z malowidła.',hint:'Przeczytaj malowidło przy bramie. W jaskini: „naciśnij <symbol>”.',when:{flag:'mesa_otwarta'}},
+  {t:'Pokonaj strażnika krypty i zdobądź Piasek Świętości.',when:{has:'piasek'}}],reward:{xp:200,rep:{rycerze:15}}},
+ okulus:{name:'Okulus',stages:[
+  {t:'Zatrzymaj uciekający dom i wejdź do wieży.',when:{flag:'fm_otwarte'}},
+  {t:'Pokonaj Strażnika Okulusa i zabierz artefakt.',when:{has:'okulus'}}],reward:{xp:220,rep:{rycerze:15}}},
+ translokator:{name:'Translokator',stages:[
+  {t:'Otwórz wrota skarbca na Obsydianowym Pustkowiu.',when:{flag:'ob_otwarte'}},
+  {t:'Pokonaj obsydianowego kolosa i zabierz Translokator.',when:{has:'translokator'}}],reward:{xp:240,rep:{rycerze:15}}},
+ bebny:{name:'Brama Bębnów',stages:[{t:'Odczytaj rytm bębnów przy Bramie Bębnów i podaj hasło.',hint:'Agad zostawił notatki na stole w twierdzy.',when:{flag:'bebny_ok'}}],reward:{xp:100,rep:{smoki:5}}},
+ celebrant:{name:'Przed obliczem Króla Smoków',main:true,stages:[{t:'Stań przed Celebrantem Sprawiedliwym w jego leżu. Uważaj na smoczy strach.'}],
+  reward:{xp:300,rep:{rycerze:10},do:{sys:'Na mapie azylów pojawia się nowy cel: Zzyzx.'}}}
+};
+BAS.registerPack({id:'azyle',name:'Azyle świata',version:1,art,rooms:R,npcs:NPC,quests:Q});
+})();
+
+</script>
+<script>
+/* ===== PACZKA: GRAFIKA ASCII =====
+   Kolory nadaje sam silnik, według znaków:
+   ~ woda | ^ " & , ; zieleń | % ciemna zieleń | @ kwiaty
+   * iskry i gwiazdy | # kamień i żelazo | $ ogień, lawa, złoto
+   Szerokość grafiki: do 60 znaków. */
+(()=>{
+const A=String.raw;
+BAS.registerPack({id:'grafika',name:'Grafika ASCII',version:2,art:{
+logo:A`
+   *        .            *              .         *
+      %%&&%%     .    _______________     %%&&%%       .
+    %%&&&&&&%%       |  B A S N I O  |  %%&&&&&&&&%%
+   %&&&&%%&&&&%  *   |  B O R  ~MUD~ |  %&&&%%&&&&&%   *
+    %%&&&&&&%%       |_______________|   %%&&&&&&%%
+       ||  ||         |  |       |  |      ||  ||
+  """"" || ||"""""""""|  |"""""""|  |"""""""|| ||"""""
+  """"""""""""""""""""""""/  .  \""""""""""""""""""""""`,
+droga:A`
+     %%&&%%                *                 %%&&%%
+   %%&&&&&&%%        .              .      %%&&&&&&%%
+  %&&&&%%&&&&%   %%&&%%    _,_,_,_    %%&&%%  %&&&%%&&&&%
+ %&&&%%&&&&&&&% &&&&&&&&  |#|#|#|#|  &&&&&&&& %&&&&&&%%&&&%
+  %&&&&&&&&%%&   %&&&&%   |#|#|#|#|   %&&&&%   &%%&&&&&&&%
+    %%&&&&%%       ||     """""""""     ||       %%&&&&%%
+       ||          ||  """"""/.\""""""  ||          ||
+  """"""||"""""""""""""""""""/ . \""""""""""""""""""||"""""
+  """"""""""""""""""""""""""/  .  \"""""""""""""""""""""""
+  """""""""""""""""""""""""/   .   \""""""""""""""""""""""
+  """"""""""""""""""""""""/    .    \"""""""""""""""""""""
+  """""""""""""""""""""""/     .     \""""""""""""""""""""
+  """"""""""""""""""""""/      .      \"""""""""""""""""""`,
+brama:A`
+        .--------------------------------------.
+        |   TEREN PRYWATNY  .  WSTEP WZBRONIONY |
+        '------------------.-------------------'
+   _____                   |                   _____
+  |#####|__/\__/\__/\__/\__|__/\__/\__/\__/\__|#####|
+  |#####| |  |  |  |  |  | | |  |  |  |  |  | |#####|
+  |#####|&|& |&&|  |  | &| | |& |  |&&|  |&&| |#####|
+  |#####|&&& |&&| &|  |&&| | |&&| &|&&|  &&&| |#####|
+  |#####|&&&_|__|_&|__|&&|_|_|&&|_&|__|__&&&|_|#####|
+  |#####|     @      &&       ||   &&     @   |#####|
+ "|#####|""""@@@"""""&&&""""""||"""&&&""""@@@"|#####|"
+ """"""""""""""""""""""""""""/  \""""""""""""""""""""""""`,
+podjazd:A`
+              *             _/\_                   .
+         .             _   /____\   _                    *
+    %%&&%%            / \  |[] |   / \           %%&&%%
+  %&&&&&&&&%   ______/___\_|___|__/___\______  %&&&&&&&&%
+ %&&&%%&&&&&% /  ___   ___   .---.   ___   ___ \%&&%%&&&&%
+  %&&&&&&&&% /__|#.#|_|#.#|__|   |__|#.#|_|#.#|_\&&&&&&&%
+     |  |    |  |#.#| |#.#|  |  o|  |#.#| |#.#|  |  |  |
+     |  |    |__|___|_|___|__|___|__|___|_|___|__|  |  |
+  @@ |  | @@ """"""""""""""""/ ___ \""""""""""""""" @@ | @
+ @@@@@@@@@@@@ """""""""""""""/ .   . \""""""""""""" @@@@@@
+ """""""""""""""""""""""""/  .  .  .  \"""""""""""""""""""
+ """"""""""""""""""""""""/  .   . .   . \""""""""""""""""""`,
+ganek:A`
+    ________________________________________________
+   /::::::::::::::::::::::::::::::::::::::::::::::::\
+  /__________________________________________________\
+    ||        ||         ______         ||      $   ||
+    ||  .--.  ||        |  ||  |        ||     (#)  ||
+    ||  |::|  ||        |  ||  |        ||      '   ||
+    ||  |::|  ||        |  ||  |        ||  ___     ||
+    ||  '--'  ||        | o||  |        || |   |\   ||
+    ||   @@   ||        |  ||  |        || |___|_\  ||
+   _||__@@@@__||________|__||__|________||_/_/__/\__||_
+   ====================================================
+               |_____________________________|
+              |_______________________________|
+             |_________________________________|`,
+hol:A`
+ |\                                                  /|
+ | \________________________________________________/ |
+ |  |  .---.   .---.   .---.   .---.   .---.       |  |
+ |  |  |_|_|   |_|_|   |_|_|   |_|_|   |_|_|       |  |
+ |  |  |_|_|   |_|_|   |_|_|   |_|_|   |_|_|       |  |
+ |  |  '---'   '---'   '---'   '---'   '---'       |  |
+ |  |______________________________________________|  |
+ |  /|                                        .-'-.  \|
+ |_/ |__                                      |XII|   |
+ |   |  |__         ___________________       |   |   |
+ |   |  |  |__     / ::::::::::::::::: \      | o |   |
+ |   |  |  |  |   / ::::  dywan  :::::: \     | | |   |
+ |___|__|__|__|__/_______________________\____|_|_|___|`,
+kuchnia:A`
+ |\                                                  /|
+ | \________________________________________________/ |
+ |  |  _ _ _ _ _      .-------.       (_) (_) (_)  |  |
+ |  | |_|_|_|_|_|     | *  .  |        |   |   |   |  |
+ |  | |_|_|_|_|_|     |  . *  |                    |  |
+ |  |   sloiki        '-------'      .---------.   |  |
+ |  |____________________________   / ~  ~  ~ \ __|  |
+ |  /  .---.    __    .-'''-.   |  (  kociol   )   \ |
+ | /   |~~~|   |  |  / placek \  |   '._______.'     \|
+ |/    |   |   |__|  '-------'   |  __|$$$$$$$|__     |
+ |_____|___|_____________________|_|__$$$$$$$$$__|____|`,
+gabinet:A`
+ |\                                                  /|
+ | \________________________________________________/ |
+ |  | |[|]|[]|[||]|  .-----------------------.      |  |
+ |  | |[|]|[]|[||]|  | ~~   .  ~~~~   *  ~~~ |  .-. |  |
+ |  | |___________|  |  ~~~~  *  ~~   ~~  .  | (   )|  |
+ |  | |[||][|]|[]|   | ~~  ~~~  .  ~~~~  *  ~ |  '-' |  |
+ |  | |[||][|]|[]|   '-----------------------'   |  |  |
+ |  |_|__________|__________________________________|  |
+ |  /        _______________________________        \ |
+ | /        /  ##   ____    ~~~~~   $  ___ /|        \|
+ |/        /_______________________(#)_____/ |        |
+ |         |_______________________________| /        |
+ |_________|                               |/_________|`,
+korytarz:A`
+ \                                                     /
+  \___________________________________________________/
+  |  .-----.        |\                /|        .-----.|
+  |  |(o o)|        | \______________/ |        |(^ ^)||
+  |  | /|\ |        |  |   .----.   |  |        | /|\ ||
+  |  '-----'        |  |   |    |   |  |        '-----'|
+  |                 |  |   |   o|   |  |     H  H      |
+  |   .-----.       |  |___|____|___|  |     H==H      |
+  |   |(- -)|       | /::::::::::::::\ |     H  H      |
+  |   | /|\ |       |/::::::::::::::::\|     H==H      |
+  |___'-----'_______/:::: chodnik :::::\_____H__H______|`,
+sypialnia:A`
+        _______________________________________
+       /     .-------------.                   \
+      /      | *   .   *   |        .-.         \
+     /       |   .   (  *  |       (   )         \
+    /        |  *  .    .  |        '$'           \
+   /         '-------------'        _|_            \
+  /    _________________________    |#|    _____    \
+ |    /  @  @  @  @  @  @  @   /|   |#|   |_____|   |
+ |   /  @  @  @  @  @  @  @   / |  _|#|_  |_____|   |
+ |  /________________________/  | |_____| |_____|   |
+ |  |________________________| /                    |
+ |__|________________________|/_____________________|`,
+strych:A`
+                          /\
+                       _-/  \-_
+                    _-/  .--.  \-_
+                 _-/    ( ** )    \-_
+              _-/        '--'        \-_
+           _-/   \      /    \      /   \-_
+        _-/       \    /      \    /       \-_
+     _-/           \  /        \  /     o==/  \-_
+   /                \/          \/     //|       \
+  |   _________________               // |        |
+  |  /________________/|             //  |        |
+  |  |  ##  ####   ## ||            /\   |        |
+  |__|________________|/___________/__\__|________|`,
+pokoj_goscinny:A`
+ |\                                                  /|
+ | \________________________________________________/ |
+ |  |%%%||%%%      .----.  .----.  .----.  %%%||%%%|  |
+ |  |%%%||%%%      |o  o|  |o  o|  |-  -|  %%%||%%%|  |
+ |  |%%%||%%%      |####|  |####|  |####|  %%%||%%%|  |
+ |  |%%%||%%%      '----'  '----'  '----'  %%%||%%%|  |
+ |  |______________________________________________|  |
+ |  /   _________________           ______________ \  |
+ | /   /  @@    @@    @@ /|        /  walizka    /| \ |
+ |/   /_________________/ |       /_____________/ |  \|
+ |    |_________________| /       |_____________|/    |
+ |____|_________________|/____________________________|`,
+piwnica:A`
+ |\######################################################
+ | \####################################################
+ |  |   (===)  (===)  (===)      ###################    |
+ |  |   (===)  (===)  (===)      #  __________   #     |
+ |  |  .-. .-. .-. .-. .-.       # | #  #  #  #| #     |
+ |  | (   |   |   |   |   )      # | ?  ?  ?  ?| #     |
+ |  |  '-' '-' '-' '-' '-'       # |[0][0][0][0]| #     |
+ |  |  _____________________     # |     O      | #     |
+ |  | |______przetwory______|    # |____________| #     |
+ |  /.:.:.:.:.:.:.:.:.:.:.:.:.:.:###################.:.:\|
+ | /:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.:.\|`,
+sala_grozy:A`
+ ######################################################
+ ##\                                                /##
+ ###\  |#|#|#|     |#|#|#|     |#|#|#|     |#|#|#| /###
+ ####| |#|#|#|     |#oo#|#|    |#|#|#|     |#|#|#||####
+ ####| |#|#|#|     |#|#|#|     |#|#|#|     |# oo#||####
+ ####| |#|#|#|     |#|#|#|     |#|#|#|     |#|#|#||####
+ ####| |#|#|#|     |#|#|#|     |# oo#|     |#|#|#||####
+ ####|___________________________________________|####
+ ###/  .   .   .   .   .   .   .   .   .   .   .  \###
+ ##/ .   .   .   .  szepty i lancuchy  .   .   .   \##
+ #/___________________________________________________\#`,
+ogrod:A`
+     *    .   *      .      *     .    *     .    *
+  .    *   @@      *   .  *   @@  .     *    @@    .
+    @@    @@@@  @@    .     @@@@    @@     @@@@  @@
+   @@@@  "\|/" @@@@   ___  "\|/"  @@@@   "\|/" @@@@
+   "\|/"   |   "\|/" |###|   |    "\|/"    |   "\|/"
+     |   """""""" |  |###|""""""""""|""""""""""""|
+  """""""""""""""""""|###|""""""""""""""""""""""""""
+  ,,,,,,,,,,,,,,,,,,/#####\,,,,,,,,,,,,,,,,,,,,,,,,,
+  ,,@,,,,,@,,,,,,,,/#######\,,,,,,,@,,,,,,,,@,,,,,,
+  ,,,,,,,,,,,,,,,@,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,@,,`,
+altana:A`
+                         _..--""--.._
+                  _..--""            ""--.._
+            _.--""                          ""--._
+           (________________________________________)
+             |  .  |    |    |    |    |    |  .  |
+             | /*\ |    |    |    |    |    | /*\ |
+             |  |  |____|____|____|____|____|  |  |
+             |  |  |========= lawka ========|  |  |
+          ___|__|__|____________________________|__|___
+       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     ~~  ~~~~~   ~~~~~~   ~~~~~~~~   ~~~~~~   ~~~~~   ~~~`,
+staw:A`
+   %%&&%%                                         %%&&%%
+  %&&&&&&%     ,    .                    .   ,   %&&&&&&%
+   %%&&%%   "\|/"                           "\|/" %%&&%%
+  ~~~||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~||~~~
+  ~~~~~~~ ~~~~@~~~ ~~~~~~~~~ ~~~~~~~~~~ ~~~@~~~ ~~~~~~~~~~
+  ~~~ ~~~~ (__) ~~~~~ ~~~~ ~~~~~~~~~ ~~~ (__) ~~~~ ~~~ ~~
+  ~~~~~ ~~~~~~~~~~ ~~ o o ~~~~~~~~~ ~~~ o o ~~~~~~~ ~~~~~
+  ~~ ~~~~~ ~~~~~~~~~ \___/ ~~~~ ~~~~~~ \___/ ~~~~~~~~ ~~~
+  ~~~~~~~~ ~~~ ~~~~~~~~~ ~~~~~~~~ ~~~~~~~~~ ~~~ ~~~~~~~~~
+  ~ ~~~~~~~ ~~~~~~ ~~~~~~~~ ~~~~~ ~~~~~~ ~~~~~~~ ~~~~ ~~~`,
+przystan:A`
+                                          .   _/\_   .
+     ________________                       *|  |*
+    /\               \                      _|__|_
+   /  \_______________\                   ~~~~~~~~~~~
+   |  |  __   ____    |                 ~~~~~~~~~~~~~~~
+   |  | |  | |____|   |   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   |__|_|__|__________|~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  ===|====|====|====|====|=====  ~~~~~~~~~~~~~~~~~~~~~~~~~
+  ~~~|~~~~|~~~~|~~~~|~~~~|~~ \____________/ ~~~~~~~~~~~~~
+  ~~~|~~~~|~~~~|~~~~|~~~~|~~~~\___________/ ~~~~~~~~~~~~~~
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`,
+wysepka:A`
+         *              .      *       .          *
+     .        *       _.-'''''-._          .
+                  * .'     *     '.  *          *
+           .       /   .-""""-.   \       .
+                  |   /  _/\_  \   |
+       *          |  |  |    |  |  |          .
+                  |  |  | () |  |  |    *
+                @ |__|__|____|__|__| @
+           @@  @@@ \"""""""""""""""/ @@@  @@
+       ~~~~~~~~~~~~~\_____________/~~~~~~~~~~~~~~~
+     ~~~~~~  ~~~~~~~~~~  ~~~~~~~~~~~~  ~~~~~~~~  ~~~~~
+   ~~~~~~~~~~~~~  ~~~~~~~~~~~~~~~~  ~~~~~~~~~~~~~~~~~~~~`,
+stodola:A`
+                       _.-""""""""""""-._
+                  _.-""   _.-""""-._     ""-._
+             _.-""      /  ######  \          ""-._
+         .-""__________|____________|______________""-.
+         |  |=#=#=#=#=#=#=#=#=#=#=#=#=#=#=#=#=#=#=#=| |
+         |  |                                       | |
+         |  |    ((        (__)                     | |
+         |  |    ))  .-----(oo)---.   ,,,,,,,,,     | |
+         |  |   ((  /     \  /     \  ,,,,,,,,,,,   | |
+         |  |      /|  W I O L A  |\  ,,siano,,,,   | |
+         |  |       ||-----------||   ,,,,,,,,,,,   | |
+     ,,,,|__|_______||___________||_________________|_|,,,,`,
+szopa:A`
+         ________________________________________
+        /\        __        ________      .--.   \
+       /  \      /  \      |        |    (    )   \
+      /    \____|____|_____|________|_____'--'_____\
+      |    |  ||  ||  ||   .------------.   .-.    |
+      |    |  ||  ||  ||   |  oo  oo oo |  |   |   |
+      |    |  ||  ||  ||   '------------'  |   |   |
+      |    | /||\ ||  ||     .--------.     '-'    |
+      |    |/ || \||  /\     |##[000]#|   wiadro   |
+      |    |  ||  ||  ||     '--------'            |
+      |____|__||__||__||___________________________|
+   ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,`,
+podworze:A`
+      ______           ____            _O_
+     /\     \         /    \          /\#/\      __
+    /  \_____\       / ____ \        |  #  |    |  |
+    |  | [] |       | |    | |          #       |__|
+    |__|____|       |_|____|_|         / \    ,,,,,,,
+   ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,/   \,,,,,,,,,,,,
+  :::::::::::::::::::::::::::::::::::::|___|:::::::::::
+  ::.:::::.:::::.:::::.:::::.::::::::::::.:::::.:::::.::
+  :.:::::.:::::.:::::.::::: slady butow .:::::.:::::.::
+  :::::.:::::.:::::.:::::.:::::.:::::.:::::.:::::.::::::`,
+kurnik:A`
+            _____________________________________
+           /  _   _   _   _   _   _   _   _   _  \
+          /___________________________________ ___\
+          |  ===============================      |
+          |    >o)    >o)    (o<    >o)   (o<     |
+          |    (_\    (_\    /_)    (_\   /_)     |
+          |  ===============================      |
+          |       >o)       (o<       >$)         |
+          |       (_\       /_)       ($\         |
+          |_______________________________________|
+       ,,,,,,,,,,,,,,,,,,,,,,[____],,,,,,,,,,,,,,,,,,,,`,
+skraj_lasu:A`
+  "\|/"   %%&&%%  %%&&%%    %%&&%%   %%&&%%    %%&&%%
+   \|/  %&&&&%%&%&&&&&&%%%&&&&&&&%%%&&&&%%&&%&&&&&&&&%
+  ""|"" %&&&&&&&&&&%%&&&&&&&&&&&%&&&&&&&&&%&&&&&&%&&&%
+         %%&&&&%%  %&&&&%%  %%&&&&%%  %&&&%%  %%&&&&%%
+   .--.     ||        ||       ||       ||       ||
+   |!!|     ||        ||       ||       ||       ||
+   |  |  """||""""""""||"""""""||"""""""||"""""""||""""
+  _|__|_"""""""""""""""""""""""""""""""""""""""""""""""
+  @  @  @  @  @  @  ogrod   @  @  @  @  @  @  @  @  @
+  ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,`,
+sciezka:A`
+  %%&&%%&&%%  %%&&&&%%     .  *     %%&&&&%%  %%&&%%&&%%
+ %&&&&&&&&&&%&&&&&&&&&&%            %&&&&&&&&&&%&&&&&&&&&&%
+ %&&&%%&&&&&&&&%%&&&&&&&%  %%&&%%  %&&&&&%%&&&&&&&&&%%&&&%
+  %&&&&&&%%&&% %&&&&&&&%  %&&&&&&%  %&&&&&&&% %&&%%&&&&&%
+     ||  ||      ||  ||     %%&&%%     ||  ||     ||  ||
+   ,,||,,||,,,,,,||,,||,,,,,,,||,,,,,,,||,,||,,,,,||,,||,,
+  ,,,,,,,@,,,,,,,,,,,,,,,,. . . . . ,,,,,,,,,,,@,,,,,,,,,,,,
+  ,,, "\|/",,,,,,,,,,,. . . . . . . . . ,,,,,,"\|/",,,,,,
+  ,,,,,,,,,,,,,,,,. . . . . . . . . . . . . ,,,,,,,,,,,,,,`,
+rozstaje:A`
+           %%&&%%              .------------.
+         %&&&&&&&&%      .-----|  < POLANA  |
+        %&&&%%&&&&&%     |     '------------'
+         %&&&&&&&&%      |     .------------.
+           %%&&%%        |     |   NIE !! > |
+             ||          |     '------------'
+             ||          |     .------------.
+             ||          |     |  ^ MOST ^  |
+             ||          |     '------------'
+  ,,,,,,,,,,,||,,,,,,,,,,|,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+  ...........::::::::::::|:::::::::::::::::...............
+  .....::::::::::::::::::::::::::::::::::::::::::.........`,
+polana:A`
+      %%&&%%                                      %%&&%%
+    %&&&&&&&&%     ___________                  %&&&&&&&&%
+    %&&&%%&&&%    / _________ \        (\_/)    %&&&%%&&&%
+     %&&&&&&%    | |  ~ ~ ~  | |      ( '.' )    %&&&&&&%
+        ||       | |  ~ ~ ~  | |    __/ |_| \__     ||
+        ||       | |_________| |   /   /   \   \    ||
+        ||       |  o  o   ___ |       |   |        ||
+        ||       '------------'       /\   /\       ||
+  ,,,,,,||,,,,,,,,,,,,,||,,,,,,,,,,,,,,,,,,,,,,,,,,,||,,,,,,
+  ,,,,,,,,@,,,,,,,,,,,,||,,kable w mchu,,,,,,,,,@,,,,,,,,,,,`,
+chata_muriel:A`
+          %%%  &&&%%  &%&%&  %%&&&  &%&%   %%%
+       %&&@&&%&&&%%&&&&%%&&&&@&&&%&&&%&%&&&&@&%%
+     %&&&%%&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&%
+    /&&% @@ &&%&&% (x) &&%&& (x) &&%&& @@ %&&&&%&\
+   /&&&&%&&&&%&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&%&&&&\
+   |&&%  (x)   &&&%  ________  %&&&  (x)   %&&% &&|
+   |&&&&%&&&&%&&&&& |   ||   | &&&&&%&&&&%&&&&&&&&|
+   |&% (x) &&&&%&&% |   ||  o| %&&&%&&&% (x) &&%&&|
+   |&&&&&&&%&&&&&&& |   ||   | &&&&&&&&&&&&&&&&&&&|
+   |&&%&&&&&&&%&&&&&|___||___|&&&&&%&&&&&&&&&&%&&&|
+  """"""""""""""""""""""""""""""""""""""""""""""""""""`,
+krag:A`
+       *            .          *             .       *
+   .         ___          ___          ___         .
+            |#1#|        |#2#|        |#3#|
+     ___    |###|        |###|        |###|    ___
+    |#7#|   |###|  ,,,,,,,,,,,,,,,,,, |###|   |#4#|
+    |###| ,,,,,,,,,,,  ___________  ,,,,,,,,, |###|
+    |###|,,,,,,,,,,,, |_ P L Y T A_| ,,,,,,,,,|###|
+  ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+  ,,,,,,,,,,,,___,,,,,,,,,,,,,,,,,,,,,,,,,,,___,,,,,,,,,
+  ,,,,,,,,,,,|#6#|,,,,,,,,,,,,,,,,,,,,,,,,|#5#|,,,,,,,,,
+  ,,,,,,,,,,,|###|,,,,,,,,,,,,,,,,,,,,,,,,|###|,,,,,,,,,`,
+most:A`
+     %%&&%%                                       %%&&%%
+   %&&&&&&&&%                                   %&&&&&&&&%
+  ,,,,,||,,,,,____________________________________,,,||,,,
+  ######################################################
+  ##|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|##
+  ###\                                                /###
+  ####\         .--.                                /####
+  #####\       (o  o)   zzz                        /#####
+  ######\     /( ## )\                            /######
+  #######\   /  |  |  \    ~~~~~~~~~~~~~~~       /#######
+  ########\_/___|__|___\___~~~~~~~~~~~~~~~______/########`,
+glebia:A`
+  %%%&&%%%||%%&&&%%%||%%%&&&%%||%%&&%%%||%%&&&%%%||%%&&%%%
+  %&&&&&&&||&&&&&&&&||&&&&&&&&||&&&&&&&||&&&&&&&&||&&&&&&&
+     ||   ||   ||   ||    ||  ||   ||  ||    ||  ||   ||
+     ||   ||   ||  o||o   ||  ||   ||  ||    ||  ||   ||
+     ||   ||   ||   ||    ||  ||  o||o ||    ||  ||   ||
+   o ||o  ||   ||   ||    ||  ||   ||  ||    ||  ||   ||
+     ||   ||   ||   ||    ||  ||   ||  ||  o ||o ||   ||
+    /||\ /||\ /||\ /||\  /||\/||\ /||\/||\  /||\/||\ /||\
+   / || \ || / || \ ||  / ||  || \ ||  || \/ ||  || / ||
+  %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%`,
+stary_dwor:A`
+        __            ___                        __
+       |##|     _____|###|____         ____     |##|
+       |##|____|#####|###|####|_______|####|____|##|
+       |#   .-.    ###    .-.    ###    .-.    ##  |
+       |#   | |   ##      | |           | |       #|
+       |#   '-'         ######   &&&    '-'   &&& #|
+       |##        .--------.   &&&%&&       &&%&& |
+       |###       |   ..   |  &&%&&&&&       ||  #|
+       |####      |  .  .  |    ||           ||  ##|
+  &&&%%|#####_____|________|____||___________||_###|%%&&
+  %%&&&&&&%%%%&&&&&&&&&%%%%%%&&&&&&&&&%%%%%&&&&&&&%%&&&%`,
+grunhold:A`
+       *                          .                  *
+     /\  /\  /\  /\  /\  /\  /\  /\  /\  /\  /\  /\  /\
+    |  ||  ||  ||  ||  ||  .------.  ||  ||  ||  ||  |
+    |  ||  ||  ||  ||  ||  |      |  ||  ||  ||  ||  |
+    |  ||  ||  ||  ||  ||  |      |  ||  ||  ||  ||  |
+    |  ||  ||  ||  ||  ||  |      |  ||  ||  ||  ||  |
+    |__||__||__||__||__||__|      |__||__||__||__||__|
+           ,~~,                         \|/
+    ,,,,,,( ## ),,,,,,,,,,,,,,,,,,,,,,,,,|,,,,,,,,,,,,,,,
+    ,,,,,,,""||"",,, (U) ,,,, (U) ,,,, (U) ,,,, (U) ,,,,,`,
+kaplica:A`
+                          +
+                         /#\
+                        /###\
+                       /#####\
+                 _____/#######\_____
+                |#  #  #  .-.  #  # |
+                |#  #  # (   ) # #  |
+          %&%   |# #  #  |   |  #  #|   &%&
+        %&&&&%  |#  #  # |   |#  #  |  %&&&&%
+       %%&&%&&% |#_#__#__|___|_#__#_|  &%&&&%%
+     $   ~~   $  ~~  $ szczeliny $  ~~  $  ~~  $   ~~
+    ######################################################`,
+bagno:A`
+      %                  *                    %
+     %%%     .     *          .      *       %%%
+      |       ~                    ~          |
+    ~~|~~~~~~~ ~~~ *~~ ~~~~~~~~~ ~~~~* ~~~~~~~|~~~~
+   ~~~~~~ ( ) ~~~~~~~~~ ~~~ ( ) ~~~~~~~~~ ~~~~~~~~~
+  =====~~~~~~=====~~~~~======~~~~~=======~~~~~=====~~
+   ~ ~~~~~~~ ~~~~ %%% ~~~~~ ~~~~~~~ ~~~ %%% ~~~~~~ ~~
+  ~~~~ ~~~ ~~~~~~ ||| ~~~~ ~~~~~~ ~~~~~ ||| ~~~ ~~~~~
+   ~~~~~~ ~~~~ ~~~~~~~~~~ ~~~~~ ~~~ ~~~~~~~~~ ~~~~~~~
+  ~ ~~~~~ ~~~ ~~~~ ~~~~~~~~~~ ~~~~~~~~ ~~~~ ~~~~~ ~~~`,
+wzgorze:A`
+                         _______
+                     _.-' o   o '-._
+                   .'   .-------.   '.
+                  /    /  ##### \    \
+                 |    |  #######  |    |
+                 |     \  #####  /     |
+               __|______'-------'______|__
+              /###########################\
+             /#####   NIE   KARMIC   ######\
+      ,,,,,,/###############################\,,,,,,
+   ,,,,,,,,/#################################\,,,,,,,,
+  ,,,,,,,, (_) ,,, (_) ,,,,,,,,,, (_) ,, (_) ,,,,,,,,,,`,
+jaskinia:A`
+  ######################################################
+  ###################     .------.    ##################
+  ############     .---'''        '''---.    ###########
+  #########     .''      $$          $$  ''.     #######
+  #######     /        $$$$   .-.   $$$$    \     ######
+  ######     |   []    $$$$  (o o)  $$$$  () |     #####
+  #####      |   ||    ~~~~  /|_|\  ~~~~  || |      ####
+  ####       |                / \            |       ###
+  ###    ,,,,|_______________________________|,,,,    ##
+  ##  ,,,,,,,,,,,,,,,,, garnki  i  kosci ,,,,,,,,,,,,,,,,`,
+mesa_brama:A`
+                  ______________________________
+             ____/##########################  \____
+        ____/######################################\___
+       /###############################################\
+      /#################################################\
+  ___/###################################################\__
+   .   .     _____     .    .     .     .  /|\  .     .
+     .     .|#####|  .    .   .     .    /  |  \   .    .
+   .    .   |(#)~ |     *         .     /  .|.  \     .
+      .     |~ ^ (|  .     .   .       /___|___\   .  .
+  ~~~~~~~~~~|_____|~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`,
+mesa_jaskinia:A`
+ |\####################################################/|
+ | \##  .--.        ~~~~          .--.        \ /  ###/ |
+ |  |# ( $$ )      ~  ~~~        (    )     --( )--#|  |
+ |  |#  '--'      ~~~~  ~~        '--'        / \  #|  |
+ |  |#############################################|  |
+ |  /   ____        ____        ____        ____    \  |
+ | /   |$  $|      |~ ~ |      |(  |      |\ /|     \ |
+ |/    |____|      |____|      |____|      |_v_|      \|
+ |   .     .     .     .     .     .     .     .      |
+ |_______________________________________________________|`,
+mesa_krypta:A`
+ |\####################################################/|
+ | \####   ___   ___                ___   ___   #####/ |
+ |  |###  |###| |###|    .^^^^.    |###| |###|  ####|  |
+ |  |###  |###| |###|   ( o  o )   |###| |###|  ####|  |
+ |  |###  |###| |###|  /|######|\  |###| |###|  ####|  |
+ |  |###               / |######| \              ####|  |
+ |  /        $$$$$$$$  $$|######|$$  $$$$$$$$         \ |
+ | /      $$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$      \|
+ |/____________________ T R O N _______________________\|`,
+fm_oaza:A`
+        \ | /          *                    \ | /
+     --  (O)  --             .            --  (O)  --
+        / | \        %&&%&        ,%&&%,     / | \
+                  %&&&&&&&&%    %&&&&&&&%
+                 %&% || &%&      %& || &%       ___
+                     ||              ||        /   \
+                     ||    .-----.   ||       |#####|
+  ~ ~ ~ ~ ~ ~ ~ ~ ~ ~||~ ~(~~~~~~~)~ ||~ ~ ~ ~ |#####| ~ ~
+  ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ '-----' ~ ~ ~ ~ ~ ~ ~ studnia ~
+   ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~
+    .     .     .     .  piasek  .     .     .     .`,
+fm_dom:A`
+           ~                                   ~
+       ~       _______________           ~        ~
+     ~       /|               |\              ~
+          ~ / |  ___     ___  | \    ~
+           /  | |___|   |___| |  \         ~
+     ~    /   |      .-.      |   \    ~
+         /____|     ( N )     |____\           ~
+     ~        |      '-'      |        ~    ~
+              |_______________|  ~  >> >> >>
+    ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~
+      .   .   .   .   .   .   .   .   .   .   .   .`,
+fm_wieza:A`
+                         *  .--.  *
+                       *  .' ** '.  *
+                         (  (OO)  )
+                       *  '.____.'  *
+                     ~~~~~ ~~~~~~ ~~~~~
+                   ~~~  .---------.  ~~~
+                       /###########\
+                      |#  _     _  #|
+                      |# | |   | | #|
+                      |#  ~     ~  #|
+                      |#    ___    #|
+                   ___|#___|___|___#|___`,
+ob_obozowisko:A`
+         /\                /\                  *
+        /  \      /\      /  \          .           *
+       /    \    /  \    /    \                .
+      /______\  /____\  /______\        (
+      |      |  |    |  |      |         )  (
+      |  ||  |  | || |  |  ||  |       $$$$$$
+  ####|__||__|##|_||_|##|__||__|####  $$$$$$$$  ######
+  ######################################################
+  ##### czarne szklo trzeszczy pod butami ##############
+  ######################################################`,
+ob_skarbiec:A`
+                  _________________________
+             ____/#########################\____
+        ____/######   ________________   #######\____
+       /##########   |   |   |   |   |    #########\
+      /###########   |   |   |   |   |    ##########\
+     /############   |___|___|___|___|    ###########\
+    /#############  [O]  [O]  [O]  [O]    ############\
+   /################ |    |    |    |   ###############\
+  #########  $  ##### dzwignie  ######  $  ###############
+  $$ $$$ $$$ $$ $$$$ $$$ $$$ $$ $$$ $$$$ $$ $$$ $$$ $$ $$$`,
+ob_krypta:A`
+ |\####################################################/|
+ | \####                .-""-.                     ###/ |
+ |  |##    ######      / $$$$ \       ######        #|  |
+ |  |##   ##o  o##    | $$$$$$ |     ##    ##       #|  |
+ |  |##   ###  ###     \ $$$$ /      ##    ##       #|  |
+ |  |##  ##########     '-..-'      ##########      #|  |
+ |  /   ############   ___||___    ############      \ |
+ | /    ##        ##  |########|   ##        ##       \|
+ |/_____##________##__|########|___##________##________|`,
+wr_twierdza:A`
+     |^^^|        |^^^|         |^^^|       /\  /\
+     |   |________|   |_________|   |     /    \/  \
+     |  [  ]    [  ]   [  ]   [  ]  |   /     /\    \
+     |   ______________________     |  /   /\  /  \   \
+     |  |   .--.   .--.   .--. |    | /   /  \/    \   \
+     |  |   |  |   |  |   |  | |    |/   /       ^  \   \
+     |  |___|__|___|__|___|__|_|____/   / ^  ^ ^ ^   \   \
+     |#############################/   ^^ ^^ ^^ ^ ^^ ^\   \
+  ##################################  ^^^^^^^^^^^^^^^^^^^^
+  ######################################################`,
+wr_przelecz:A`
+  ###\                     .-.                     /###
+  #####\      *          _/ o \__/\              /#####
+  #######\             <_____    __>  *        /#######
+  #########\                 \_/  \/         /#########
+  ###########\                              /##########
+  #############\      ~~ wiatr ~~~        /############
+  ###############\      ~~~~~~~         /##############
+  #################\                  /################
+  ####### /// ####### \              /#### /// ########
+  ######################\__________/#####################`,
+wr_bebny:A`
+     .------.     .------.     .------.     .------.
+    (________)   (________)   (________)   (________)
+    |########|   |########|   |########|   |########|
+    |########|   |########|   |########|   |########|
+     \______/     \______/     \______/     \______/
+  ######################################################
+  ##          ______________________________          ##
+  ##         |                              |         ##
+  ##         |   .   -   -   .   .   -      |         ##
+  ##         |______________________________|         ##
+  ######################################################`,
+wr_jaskinia:A`
+  #########################################################
+  ####       ____                          ____       #####
+  ###      _/ o  \__________________     _/  o \_       ###
+  ##      <___   _                  \__ /   ____>        ##
+  #           \_/ \    /\/\/\/\/\/\   \/   /             ##
+  #               |   /            \      /         zzz  #
+  #    $$$$$     /___/   C E L E B  \____/     $$$$$     #
+  #  $$$$$$$$$$ $$$$$$  $$$$$$$$$$  $$$$$$$ $$$$$$$$$$   #
+  ##$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$##
+  #########################################################`,
+zz_brzeg:A`
+  ~~~~  ~~~~~~~~~~~~  ~~~~~~~~~~~~~~~~  ~~~~~~~~~  ~~~~~~
+ ~~~~~~~~~~~~~ ___________________________ ~~~~~~~~~~~~~~
+  ~~~~~~~~~~ /#############################\ ~~~~~~~~~~~
+ ~~~~~~~~~ /###   _________________   ######\ ~~~~~~~~~~
+  ~~~~~~~ |####  |  (o)  (o)  (o)  |  #######| ~~~~~~~~~
+ ~~~~~~~~ |####  |     (o)   (o)   |  #######| ~~~~~~~~
+  ~~~~~~~ |####  |_________________|  #######| ~~~~~~~~~
+ ~~~~~~~ /#######     Z Z Y Z X      #########\ ~~~~~~~~
+  ~~~~~ /#########################################\ ~~~~
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`
+}});
+})();
+
+</script>
+<script>BAS.boot();</script>
+</body>
+</html>
