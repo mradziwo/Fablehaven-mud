@@ -1,2 +1,2 @@
 # Fablehaven-mud
-Mud osadzony w świecie baśnioboru
+Mud osadzony w świecie baśnioboru.
